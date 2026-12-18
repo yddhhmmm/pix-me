@@ -8,6 +8,7 @@ import {
 } from './lumberjack';
 import {
   detectOilRigAudioEvents,
+  evaluateOilRigCamera,
   evaluateOilRigState,
   OIL_RIG_BREAKTHROUGH_POINT,
   sampleUnderwaterActors,
@@ -29,6 +30,7 @@ import {
 } from './simulation';
 import {
   EXPORT_DURATIONS,
+  OIL_RIG_CAMERA_OPTIONS,
   PIXEL_SCALES,
   THEME_LIST,
 } from './types';
@@ -294,5 +296,66 @@ test('Offshore Oil Rig breakthrough audio trigger fires exactly once per loop an
       assert.ok(Math.abs(a0[i].x - aEnd[i].x) < 1e-3, `ROV/fish X wrap mismatch for ${dur}s`);
       assert.ok(Math.abs(a0[i].y - aEnd[i].y) < 1e-3, `ROV/fish Y wrap mismatch for ${dur}s`);
     }
+  }
+});
+
+test('Offshore Oil Rig camera modes 1-4 clamp cleanly inside canvas and loop seamlessly without abrupt resets', () => {
+  assert.equal(OIL_RIG_CAMERA_OPTIONS.length, 5);
+  assert.deepEqual(
+    OIL_RIG_CAMERA_OPTIONS.map((o) => o.value),
+    [
+      'full-cycle',
+      'scene-1-overview',
+      'scene-2-drilling',
+      'scene-3-reservoir',
+      'scene-4-flare',
+    ]
+  );
+
+  for (const ratio of ['9:16', '1:1'] as const) {
+    const dims = getCanvasDimensions(ratio);
+    for (const opt of OIL_RIG_CAMERA_OPTIONS) {
+      const c0 = evaluateOilRigCamera(opt.value, 0, dims.width, dims.height);
+      const cEnd = evaluateOilRigCamera(opt.value, 1, dims.width, dims.height);
+      assert.ok(c0.zoom >= 1.0 && c0.zoom <= 1.55);
+      // Viewport edges must never expose blank margin
+      assert.ok(c0.tx <= 0 && c0.tx >= dims.width * (1 - c0.zoom) - 1e-6);
+      assert.ok(c0.ty <= 0 && c0.ty >= dims.height * (1 - c0.zoom) - 1e-6);
+      // Seamless start/end match
+      assert.ok(Math.abs(c0.zoom - cEnd.zoom) < 1e-6);
+      assert.ok(Math.abs(c0.tx - cEnd.tx) < 1e-4);
+      assert.ok(Math.abs(c0.ty - cEnd.ty) < 1e-4);
+    }
+  }
+
+  for (const dur of EXPORT_DURATIONS) {
+    // Scene 1: Wide steady rig & ocean, zero oil flow or drilling reset
+    const s1a = evaluateOilRigState(0.0, dur, 'scene-1-overview');
+    const s1b = evaluateOilRigState(0.5, dur, 'scene-1-overview');
+    assert.equal(s1a.oilFlowRate, 0);
+    assert.equal(s1b.oilFlowRate, 0);
+    assert.ok(Math.abs(s1a.drillDepth - s1b.drillDepth) < 1e-6);
+
+    // Scene 2: Continuous active seabed drilling without reset
+    const s2Start = evaluateOilRigState(0.0, dur, 'scene-2-drilling');
+    const s2End = evaluateOilRigState(0.9999, dur, 'scene-2-drilling');
+    assert.equal(s2Start.phase, 'drilling');
+    assert.ok(s2Start.debrisIntensity > 0.7 && s2Start.drillAudioLevel > 0.7);
+    assert.ok(Math.abs(s2Start.drillDepth - s2End.drillDepth) < 0.02);
+    assert.equal(detectOilRigAudioEvents(0.35, 0.38, 'scene-2-drilling').length, 0);
+
+    // Scene 3: Continuous breached reservoir & upward pumping without retracting
+    const s3Start = evaluateOilRigState(0.0, dur, 'scene-3-reservoir');
+    const s3End = evaluateOilRigState(0.9999, dur, 'scene-3-reservoir');
+    assert.equal(s3Start.phase, 'pumping');
+    assert.equal(s3Start.drillDepth, 1.0);
+    assert.equal(s3End.drillDepth, 1.0);
+    assert.ok(s3Start.oilFlowRate > 0.85 && s3Start.pumpAudioLevel > 0.8);
+
+    // Scene 4: Active flare stack & steady arriving oil
+    const s4Start = evaluateOilRigState(0.0, dur, 'scene-4-flare');
+    const s4End = evaluateOilRigState(0.9999, dur, 'scene-4-flare');
+    assert.ok(s4Start.flareScale > 1.35 && s4Start.oilFlowRate > 0.75);
+    assert.ok(Math.abs(s4Start.flareScale - s4End.flareScale) < 0.05);
   }
 });

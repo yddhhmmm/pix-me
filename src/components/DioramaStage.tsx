@@ -10,6 +10,7 @@ import {
   getPixelGridDimensions,
 } from '../diorama/simulation';
 import {
+  OIL_RIG_CAMERA_OPTIONS,
   THEME_PRESETS,
   type ActiveScene,
   type DioramaConfig,
@@ -57,6 +58,7 @@ export function DioramaStage({
   const prevModeRef = useRef(config.sceneMode);
   const prevThemeRef = useRef(config.theme);
   const prevRatioRef = useRef(config.aspectRatio);
+  const prevRigCamRef = useRef(config.oilRigCameraMode);
 
   useEffect(() => {
     configRef.current = config;
@@ -71,6 +73,10 @@ export function DioramaStage({
     }
     if (prevThemeRef.current !== config.theme) {
       prevThemeRef.current = config.theme;
+      rendererRef.current?.resetLoopClock();
+    }
+    if (prevRigCamRef.current !== config.oilRigCameraMode) {
+      prevRigCamRef.current = config.oilRigCameraMode;
       rendererRef.current?.resetLoopClock();
     }
     if (prevRatioRef.current !== config.aspectRatio) {
@@ -202,12 +208,18 @@ export function DioramaStage({
   const grid = getPixelGridDimensions(config.pixelScale, config.aspectRatio);
   const preset = THEME_PRESETS[config.theme];
 
+  const rigCameraOption = OIL_RIG_CAMERA_OPTIONS.find(
+    (o) => o.value === config.oilRigCameraMode
+  );
+
   const sceneSummary =
     config.theme === 'winter-ice'
       ? activeScene === 'kite'
         ? `${preset.label} · Bermain Layangan`
         : `${preset.label} · Ice Skating`
-      : preset.label;
+      : config.theme === 'offshore-oil-rig' && rigCameraOption
+        ? `${preset.label} · ${rigCameraOption.shortLabel}`
+        : preset.label;
 
   const isSquare = config.aspectRatio === '1:1';
 
@@ -227,6 +239,7 @@ export function DioramaStage({
             data-theme={config.theme}
             data-aspect-ratio={config.aspectRatio}
             data-scene-mode={config.sceneMode}
+            data-oil-rig-camera={config.oilRigCameraMode}
             data-active-scene={activeScene}
             data-pixel-scale={config.pixelScale}
             data-weather={config.weather}

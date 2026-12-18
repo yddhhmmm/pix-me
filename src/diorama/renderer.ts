@@ -3,9 +3,10 @@ import {
   evaluateLumberjackState,
   type LumberjackAudioTrigger,
 } from './lumberjack';
-import type {
-  OilRigAudioTrigger,
-  OilRigContinuousAudio,
+import {
+  evaluateOilRigCamera,
+  type OilRigAudioTrigger,
+  type OilRigContinuousAudio,
 } from './oilRig';
 import {
   OilRigSceneLayer,
@@ -2117,9 +2118,22 @@ export class DioramaRenderer {
       config.exportDuration
     );
 
-    // 1. Fast cached static backdrop blit (single drawImage!)
+    // 1. Fast cached static backdrop blit (with unified smooth camera zoom for Offshore Oil Rig!)
     this.ensureStaticBackdrop(config, bounds);
     targetCtx.save();
+
+    if (config.theme === 'offshore-oil-rig') {
+      const progress = ((this.simTime / config.exportDuration) % 1 + 1) % 1;
+      const cam = evaluateOilRigCamera(
+        config.oilRigCameraMode,
+        progress,
+        width,
+        height
+      );
+      targetCtx.translate(cam.tx, cam.ty);
+      targetCtx.scale(cam.zoom, cam.zoom);
+    }
+
     targetCtx.imageSmoothingEnabled = true;
     targetCtx.drawImage(this.backdropCanvas, 0, 0);
 

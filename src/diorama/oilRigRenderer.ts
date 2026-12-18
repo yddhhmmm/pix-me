@@ -305,13 +305,31 @@ export function renderOilRigStaticBackdrop(
   ctx.ellipse(resCenterX, resCenterY, resRx - 2, resRy - 2, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Crisp rocky overhang teeth along cavern rim so it feels truly geological
+  // Crisp rocky overhang teeth & porous amber-saturated micro-cavities around reservoir rim
   ctx.fillStyle = '#18171F';
   for (let i = -5; i <= 5; i++) {
     const ox = resCenterX + i * (resRx * 0.16);
     const dy = Math.sqrt(Math.max(0, 1 - Math.pow((ox - resCenterX) / resRx, 2))) * resRy;
     ctx.fillRect(Math.round(ox - pxSz), Math.round(resCenterY - dy - pxSz), pxSz * 2.5, pxSz * 1.4);
   }
+  // Porous dark-amber hydrocarbon rock pores embedded in the caprock & lower bedrock rim
+  const poreRng = createSeededRng(44109);
+  for (let p = 0; p < 46; p++) {
+    const ang = poreRng() * Math.PI * 2;
+    const radFrac = 0.96 + poreRng() * 0.34;
+    const pxPos = resCenterX + Math.cos(ang) * resRx * radFrac;
+    const pyPos = resCenterY + Math.sin(ang) * resRy * (radFrac + 0.12);
+    if (pyPos < seabedY + strataH * 0.44 || pyPos > height - 4) continue;
+    ctx.fillStyle = p % 3 === 0 ? '#6E3E16' : p % 3 === 1 ? '#29170B' : '#9E5C1E';
+    ctx.globalAlpha = 0.55 + poreRng() * 0.35;
+    ctx.fillRect(
+      Math.round(pxPos),
+      Math.round(pyPos),
+      pxSz * (p % 4 === 0 ? 2 : 1),
+      pxSz
+    );
+  }
+  ctx.globalAlpha = 1;
   ctx.restore();
 }
 
@@ -364,11 +382,12 @@ export class OilRigSceneLayer {
   ): { phase: OilRigPhase; progress: number } {
     const duration = config.exportDuration;
     const progress = ((simTime / duration) % 1 + 1) % 1;
-    const state = evaluateOilRigState(progress, duration);
+    const cameraMode = config.oilRigCameraMode;
+    const state = evaluateOilRigState(progress, duration, cameraMode);
 
-    // Emit frame-accurate breakthrough audio event
+    // Emit frame-accurate breakthrough audio event (only in full-cycle mode)
     if (this.lastProgress >= 0 && onAudioTrigger && !config.isPaused) {
-      const events = detectOilRigAudioEvents(this.lastProgress, progress);
+      const events = detectOilRigAudioEvents(this.lastProgress, progress, cameraMode);
       for (const evt of events) {
         onAudioTrigger(evt);
       }
@@ -410,21 +429,39 @@ export class OilRigSceneLayer {
     // 1. Subtle Twinkling Night Stars in Upper Industrial Sky
     helpers.drawTwinklingStars(0.55);
 
-    // 2. Reservoir Shimmer & Oil Level Ripple in Bottom Pocket
+    // 2. Reservoir Shimmer, Breached Pore Seepage & Oil Level Ripple in Bottom Pocket
     const wShimmer = loopOmega(2.4, duration, config.seamlessLoop);
     const resCenterY = seabedY + strataH * 0.80;
     const resRx = width * 0.34;
     const resRy = strataH * 0.14;
     ctx.save();
     const pxSz = Math.max(3, scale);
-    for (let i = 0; i < 8; i++) {
-      const shimmerU = ((i / 8 + Math.sin(simTime * wShimmer * 0.4 + i) * 0.05) % 1 + 1) % 1;
+    for (let i = 0; i < 10; i++) {
+      const shimmerU = ((i / 10 + Math.sin(simTime * wShimmer * 0.5 + i) * 0.05) % 1 + 1) % 1;
       const sx = pipeX - resRx * 0.78 + shimmerU * resRx * 1.56;
-      const sy = resCenterY - resRy * 0.35 + (i % 3) * (resRy * 0.28);
-      const pulse = 0.25 + 0.45 * (0.5 + 0.5 * Math.sin(simTime * wShimmer + i * 1.3));
+      const sy = resCenterY - resRy * 0.38 + (i % 3) * (resRy * 0.28);
+      const pulse = 0.28 + 0.5 * (0.5 + 0.5 * Math.sin(simTime * wShimmer + i * 1.3));
       ctx.globalAlpha = pulse * (0.55 + state.oilFlowRate * 0.45);
       ctx.fillStyle = i % 2 === 0 ? accent : '#C8782B';
       ctx.fillRect(Math.round(sx), Math.round(sy), pxSz * 4, Math.max(2, Math.round(pxSz * 0.65)));
+    }
+    // Luminous hydrocarbon seepage filaments feeding inward through breached dark-amber rock pores!
+    if (state.oilFlowRate > 0.15) {
+      const seepRate = config.seamlessLoop
+        ? Math.max(1, Math.round(1.5 * duration)) / duration
+        : 1.5;
+      for (let s = 0; s < 10; s++) {
+        const u = ((simTime * seepRate + s * 0.13) % 1 + 1) % 1;
+        const side = s % 2 === 0 ? -1 : 1;
+        const startX = pipeX + side * (55 + (s % 4) * 34);
+        const startY = resCenterY + ((s % 3) - 1) * (resRy * 0.48);
+        const curX = startX + (pipeX - startX) * u;
+        const curY = startY + (reservoirDeepY - 8 - startY) * u;
+        ctx.globalAlpha = Math.sin(u * Math.PI) * 0.72 * state.oilFlowRate;
+        ctx.fillStyle = s % 2 === 0 ? '#F2A33C' : '#9E541A';
+        ctx.fillRect(Math.round(curX), Math.round(curY), pxSz, Math.max(2, Math.round(pxSz * 0.8)));
+      }
+      helpers.drawSoftGlow(ctx, pipeX, reservoirDeepY - 6, 48, accent, 0.24 * state.oilFlowRate);
     }
     ctx.restore();
 
@@ -661,15 +698,18 @@ export class OilRigSceneLayer {
     );
     ctx.restore();
 
-    // 5. Phase 1-2 Pixel Rock Chips & Mud Plume Spraying from Spinning Drill Bit
+    // 5. Phase 1-2 / Scene 2 Pixel Rock Chips & Mud Plume Spraying from Spinning Drill Bit
     if (state.debrisIntensity > 0.02) {
+      const debrisRate = config.seamlessLoop
+        ? Math.max(1, Math.round(2.6 * duration)) / duration
+        : 2.6;
       ctx.save();
-      for (let i = 0; i < 12; i++) {
-        const localT = ((simTime * 2.8 + i * 0.29) % 1 + 1) % 1;
+      for (let i = 0; i < 14; i++) {
+        const localT = ((simTime * debrisRate + i * 0.23) % 1 + 1) % 1;
         const side = i % 2 === 0 ? -1 : 1;
         const spread = 14 + (i % 4) * 14;
         const dx = drillX + side * (6 + spread * localT);
-        const dy = bitTipY - 4 - localT * 34 + localT * localT * 28;
+        const dy = bitTipY - 4 - localT * 36 + localT * localT * 30;
         const sz = Math.max(3, Math.round(scale * (i % 3 === 0 ? 1.15 : 0.8)));
         ctx.globalAlpha = (1 - localT) * state.debrisIntensity * 0.92;
         ctx.fillStyle =
@@ -679,7 +719,7 @@ export class OilRigSceneLayer {
       ctx.restore();
     }
 
-    // 6. Phase 2 Pressurized Gas Bubble Eruption from Reservoir Fracture + Steady Rising Ocean Bubbles
+    // 6. Phase 2 / Scene 2-3 Pressurized Gas Bubble Eruption + Steady Rising Ocean Bubbles
     const wBub = loopOmega(2.2, duration, config.seamlessLoop);
     ctx.save();
     // Steady gentle underwater air bubbles rising around riser pipe (always alive)
@@ -702,11 +742,17 @@ export class OilRigSceneLayer {
       ctx.fillRect(Math.round(bx), Math.round(by), Math.max(1, Math.round(bSz * 0.45)), Math.max(1, Math.round(bSz * 0.45)));
     }
 
-    // Phase 2 dramatic pressurized gas bubble burst erupting upward from reservoir crack!
+    // Pressurized gas bubble stream rising from reservoir fracture / drill point
     if (state.gasBurstIntensity > 0.02) {
-      for (let g = 0; g < 22; g++) {
-        const localT = ((state.phaseProgress * 2.1 + g * 0.09) % 1 + 1) % 1;
-        const spreadX = Math.sin(g * 2.4) * (16 + localT * 62);
+      const gasRate = config.seamlessLoop
+        ? Math.max(1, Math.round(1.6 * duration)) / duration
+        : 1.6;
+      for (let g = 0; g < 20; g++) {
+        const localT =
+          cameraMode === 'full-cycle'
+            ? ((state.phaseProgress * 2.1 + g * 0.09) % 1 + 1) % 1
+            : ((simTime * gasRate + g * 0.11) % 1 + 1) % 1;
+        const spreadX = Math.sin(g * 2.4) * (14 + localT * 56);
         const gx = pipeX + spreadX;
         const gy = reservoirTopY - localT * (reservoirTopY - waterlineY - 60);
         const gSz = Math.max(3, Math.round(scale * (0.8 + (g % 3) * 0.35)));

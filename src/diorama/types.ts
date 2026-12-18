@@ -201,10 +201,50 @@ export interface LumberjackState {
   woodpileX: number;
 }
 
+export type OilRigCameraMode =
+  | 'full-cycle'
+  | 'scene-1-overview'
+  | 'scene-2-drilling'
+  | 'scene-3-reservoir'
+  | 'scene-4-flare';
+
+export const OIL_RIG_CAMERA_OPTIONS: Array<{
+  value: OilRigCameraMode;
+  label: string;
+  shortLabel: string;
+}> = [
+  {
+    value: 'full-cycle',
+    label: 'Siklus Penuh (15s Loop)',
+    shortLabel: 'Siklus Penuh',
+  },
+  {
+    value: 'scene-1-overview',
+    label: 'Adegan 1: Gambaran Rig & Laut',
+    shortLabel: 'Adegan 1: Rig & Laut',
+  },
+  {
+    value: 'scene-2-drilling',
+    label: 'Adegan 2: Fokus Pengeboran',
+    shortLabel: 'Adegan 2: Pengeboran',
+  },
+  {
+    value: 'scene-3-reservoir',
+    label: 'Adegan 3: Fokus Reservoir & Pompa',
+    shortLabel: 'Adegan 3: Reservoir & Pompa',
+  },
+  {
+    value: 'scene-4-flare',
+    label: 'Adegan 4: Fokus Api Suar & Stabilisasi',
+    shortLabel: 'Adegan 4: Api Suar',
+  },
+];
+
 export interface DioramaConfig {
   theme: ThemeId;
   aspectRatio: AspectRatio;
   sceneMode: SceneMode; // Applies to 'winter-ice'
+  oilRigCameraMode: OilRigCameraMode; // Applies to 'offshore-oil-rig'
   speed: number; // 0.25 to 2.5
   kiteCharacterCount: number; // 1 to 6
   skatingCharacterCount: number; // 2 to 8 (even pairs)

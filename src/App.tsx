@@ -25,6 +25,7 @@ function createInitialConfig(theme: ThemeId = 'winter-ice'): DioramaConfig {
     theme,
     aspectRatio: '9:16',
     sceneMode: 'auto',
+    oilRigCameraMode: 'full-cycle',
     speed: 1.0,
     kiteCharacterCount: 2,
     skatingCharacterCount: 4,

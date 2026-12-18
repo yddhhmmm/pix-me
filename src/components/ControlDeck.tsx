@@ -16,6 +16,7 @@ import type { RecordingResult } from '../diorama/recorder';
 import { getPixelGridDimensions } from '../diorama/simulation';
 import {
   EXPORT_DURATIONS,
+  OIL_RIG_CAMERA_OPTIONS,
   THEME_LIST,
   THEME_PRESETS,
   type ActiveScene,
@@ -23,6 +24,7 @@ import {
   type AudioConfig,
   type DioramaConfig,
   type ExportDuration,
+  type OilRigCameraMode,
   type PixelScale,
   type SceneMode,
   type ThemeId,
@@ -93,6 +95,7 @@ export function ControlDeck({
   const activePreset = THEME_PRESETS[config.theme];
   const isWinter = config.theme === 'winter-ice';
   const isLumberjack = config.theme === 'lumberjack-forest';
+  const isOilRig = config.theme === 'offshore-oil-rig';
   const hasCustomBgm = Boolean(audioConfig.customBgmName);
 
   const showingWinterKite =
@@ -258,6 +261,42 @@ export function ControlDeck({
                   );
                 })}
               </div>
+            </div>
+          )}
+
+          {/* Dedicated Camera / Scene Mode selector strictly for Offshore Oil Rig */}
+          {isOilRig && (
+            <div>
+              <div className="mb-1 flex items-center justify-between gap-2 text-xs">
+                <label
+                  htmlFor="oil-rig-camera-select"
+                  className="font-medium text-[#C5D5E4]"
+                >
+                  Mode Kamera / Adegan
+                </label>
+                <span className="text-[#8FA3B8]">
+                  {config.oilRigCameraMode === 'full-cycle'
+                    ? '4 fase otomatis'
+                    : 'Loop kontinu halus'}
+                </span>
+              </div>
+              <select
+                id="oil-rig-camera-select"
+                value={config.oilRigCameraMode}
+                disabled={isRecording}
+                onChange={(e) =>
+                  onUpdateConfig({
+                    oilRigCameraMode: e.target.value as OilRigCameraMode,
+                  })
+                }
+                className="h-9 w-full rounded-lg border border-[#24303D] bg-[#0C1016] px-3 text-xs font-medium text-[#E6EEF5] focus:border-[#56B4E9] focus:outline-none disabled:opacity-50"
+              >
+                {OIL_RIG_CAMERA_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
             </div>
           )}
 

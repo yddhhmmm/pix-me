@@ -1,5 +1,10 @@
 import { loopOmega, smoothstep } from './simulation';
-import type { ExportDuration, OilRigPhase, OilRigState } from './types';
+import type {
+  ExportDuration,
+  OilRigCameraMode,
+  OilRigPhase,
+  OilRigState,
+} from './types';
 
 export interface OilRigAudioTrigger {
   kind: 'reservoir_breach';
@@ -7,9 +12,19 @@ export interface OilRigAudioTrigger {
 }
 
 export interface OilRigContinuousAudio {
-  drillLevel: number; // 0..1 mechanical rotary drill during Phase 1-2
-  pumpLevel: number; // 0..1 hydraulic oil pump during Phase 3
+  drillLevel: number; // 0..1 mechanical rotary drill during Phase 1-2 / Scene 2
+  pumpLevel: number; // 0..1 hydraulic oil pump during Phase 3 / Scene 3-4
   phase: OilRigPhase;
+}
+
+export interface OilRigCameraTransform {
+  zoom: number;
+  /** Viewport translation in canvas pixels (clamped so edges never expose blank space) */
+  tx: number;
+  ty: number;
+  /** Normalized focus point (0..1) before clamping */
+  focusX: number;
+  focusY: number;
 }
 
 export interface UnderwaterActorPose {
@@ -36,22 +51,189 @@ function easeOutCubic(t: number): number {
 }
 
 /**
- * Pure deterministic 4-phase Offshore Oil Rig state machine.
- * Synchronized directly to normalized loop progress in [0, 1) so 10s, 15s, and 30s
- * exports always complete the full subsea drilling cycle and loop seamlessly at 100% -> 0%.
- *
- * Phases:
- * 1. drilling     (0.00 - 0.35): Drill bit spins fast & bores down through seabed strata with rock debris & pipe vibration.
- * 2. breakthrough (0.35 - 0.48): Drill punctures the oil reservoir -> micro screen-shake & rising gas bubble eruption.
- * 3. pumping      (0.48 - 0.85): Dark-amber crude oil pulses pump steadily up the riser pipe, rig beacons pulse & flare grows.
- * 4. stabilizing  (0.85 - 1.00): Flow slows smoothly & bit/strata transition back to 0% start for a seamless loop.
+ * Pure deterministic camera zoom & breathing transform for all 5 Offshore Oil Rig camera modes.
+ * Uses integer-cycle sinusoidal breathing so 0% and 100% match identically on 10s, 15s, and 30s loops,
+ * and strictly clamps translation inside [0, width] x [0, height] so no empty border ever appears.
+ */
+export function evaluateOilRigCamera(
+  mode: OilRigCameraMode,
+  rawProgress: number,
+  width: number,
+  height: number
+): OilRigCameraTransform {
+  const progress = ((rawProgress % 1) + 1) % 1;
+  const breath = Math.sin(progress * Math.PI * 2);
+  const sway = Math.sin(progress * Math.PI * 2 + 0.7);
+  const isSquare = width === height;
+
+  let zoom = 1.0;
+  let focusX = 0.5;
+  let focusY = 0.5;
+
+  switch (mode) {
+    case 'full-cycle':
+      zoom = 1.0;
+      focusX = 0.5;
+      focusY = 0.5;
+      break;
+    case 'scene-1-overview':
+      // Wide gently breathing shot framing the offshore rig, dusk sky, waves & upper subsea riser
+      zoom = (isSquare ? 1.1 : 1.14) + breath * 0.015;
+      focusX = 0.5 + sway * 0.008;
+      focusY = isSquare ? 0.36 : 0.34;
+      break;
+    case 'scene-2-drilling':
+      // Smooth 1.38x–1.46x zoom into deep sea, subsea BOP wellhead & seabed strata with active drill bit
+      zoom = (isSquare ? 1.38 : 1.44) + breath * 0.016;
+      focusX = 0.5 + sway * 0.006;
+      focusY = isSquare ? 0.72 : 0.74;
+      break;
+    case 'scene-3-reservoir':
+      // Smooth 1.42x–1.50x zoom onto the breached dark-amber oil reservoir & rising crude pulse column
+      zoom = (isSquare ? 1.42 : 1.48) + breath * 0.016;
+      focusX = 0.5;
+      focusY = isSquare ? 0.87 : 0.88;
+      break;
+    case 'scene-4-flare':
+      // Gentle 1.18x–1.24x return zoom on upper platform deck, derrick beacons & blazing flare stack
+      zoom = (isSquare ? 1.18 : 1.23) + breath * 0.014;
+      focusX = 0.54 + sway * 0.007;
+      focusY = isSquare ? 0.25 : 0.23;
+      break;
+  }
+
+  // Compute clamped screen translation so scaled world fills 100% of canvas viewport
+  const rawTx = width * 0.5 - width * focusX * zoom;
+  const rawTy = height * 0.5 - height * focusY * zoom;
+  const minTx = width * (1 - zoom);
+  const minTy = height * (1 - zoom);
+  const tx = Math.max(minTx, Math.min(0, rawTx));
+  const ty = Math.max(minTy, Math.min(0, rawTy));
+
+  return { zoom, tx, ty, focusX, focusY };
+}
+
+/**
+ * Pure deterministic state evaluator for Offshore Oil Rig across:
+ * - 'full-cycle'       : Complete 4-phase seamless story (drilling -> breakthrough -> pumping -> stabilizing)
+ * - 'scene-1-overview' : Continuous calm rig & ocean overview (no full drilling reset)
+ * - 'scene-2-drilling' : Continuous active seabed drilling with rock debris & rising bubbles (no reset)
+ * - 'scene-3-reservoir': Continuous breached reservoir & steady upward crude oil pumping (no reset)
+ * - 'scene-4-flare'    : Continuous active flare stack, pulsing rig lights & steady arriving oil (no reset)
  */
 export function evaluateOilRigState(
   rawProgress: number,
-  durationSeconds: ExportDuration
+  durationSeconds: ExportDuration,
+  cameraMode: OilRigCameraMode = 'full-cycle'
 ): OilRigState {
   const progress = ((rawProgress % 1) + 1) % 1;
+  const timeScale = Math.max(1, durationSeconds / 15);
+  const oilScrollPhase = progress * 14 * timeScale;
+  const bitAngle = progress * Math.PI * 36 * timeScale;
+  const twoPi = progress * Math.PI * 2;
 
+  // =========================================================================
+  // Dedicated Continuous Scene Modes (Adegan 1–4): Zero mid-loop position resets!
+  // =========================================================================
+  if (cameraMode === 'scene-1-overview') {
+    return {
+      phase: 'stabilizing',
+      progress,
+      phaseProgress: progress,
+      drillDepth: 0.08,
+      bitAngle: progress * Math.PI * 10 * timeScale,
+      bitRotationSpeed: 0.2,
+      pipeVibrationX: 0,
+      debrisIntensity: 0,
+      gasBurstIntensity: 0,
+      oilFlowRate: 0,
+      oilScrollPhase,
+      flareScale: 1.04 + 0.05 * Math.sin(twoPi * 2),
+      indicatorRate: 1.0,
+      cameraShakeX: 0,
+      cameraShakeY: 0,
+      sedimentHeal: 0.65,
+      drillAudioLevel: 0,
+      pumpAudioLevel: 0,
+    };
+  }
+
+  if (cameraMode === 'scene-2-drilling') {
+    // Continuous active rotary rock boring deep in sandstone/shale strata with smooth cyclic pressure!
+    const rockBite = Math.sin(twoPi * 2) * 0.028 + Math.sin(twoPi * 4) * 0.008;
+    return {
+      phase: 'drilling',
+      progress,
+      phaseProgress: progress,
+      drillDepth: 0.56 + rockBite,
+      bitAngle,
+      bitRotationSpeed: 1.0,
+      pipeVibrationX: Math.sin(progress * Math.PI * 96 * timeScale) * 1.9,
+      debrisIntensity: 0.88 + 0.12 * Math.sin(twoPi * 3),
+      gasBurstIntensity: 0.14 + 0.06 * Math.sin(twoPi * 2),
+      oilFlowRate: 0,
+      oilScrollPhase,
+      flareScale: 1.05 + 0.05 * Math.sin(twoPi * 2),
+      indicatorRate: 1.0,
+      cameraShakeX: 0,
+      cameraShakeY: 0,
+      sedimentHeal: 0,
+      drillAudioLevel: 0.88,
+      pumpAudioLevel: 0,
+    };
+  }
+
+  if (cameraMode === 'scene-3-reservoir') {
+    // Continuous pierced oil reservoir pocket & stable upward crude pulse stream without returning/resetting
+    return {
+      phase: 'pumping',
+      progress,
+      phaseProgress: progress,
+      drillDepth: 1.0,
+      bitAngle: progress * Math.PI * 8 * timeScale,
+      bitRotationSpeed: 0.18,
+      pipeVibrationX: Math.sin(progress * Math.PI * 44 * timeScale) * 0.65,
+      debrisIntensity: 0,
+      gasBurstIntensity: 0.24 + 0.08 * Math.sin(twoPi * 2),
+      oilFlowRate: 0.94 + 0.06 * Math.sin(twoPi * 2),
+      oilScrollPhase,
+      flareScale: 1.38 + 0.08 * Math.sin(twoPi * 3),
+      indicatorRate: 2.0,
+      cameraShakeX: 0,
+      cameraShakeY: 0,
+      sedimentHeal: 0,
+      drillAudioLevel: 0,
+      pumpAudioLevel: 0.92,
+    };
+  }
+
+  if (cameraMode === 'scene-4-flare') {
+    // Continuous active upper deck stabilization: steady arriving crude, regular rig beacons & bright active flare
+    return {
+      phase: 'pumping',
+      progress,
+      phaseProgress: progress,
+      drillDepth: 1.0,
+      bitAngle: progress * Math.PI * 6 * timeScale,
+      bitRotationSpeed: 0.14,
+      pipeVibrationX: Math.sin(progress * Math.PI * 36 * timeScale) * 0.45,
+      debrisIntensity: 0,
+      gasBurstIntensity: 0.08,
+      oilFlowRate: 0.88 + 0.08 * Math.sin(twoPi * 2),
+      oilScrollPhase,
+      flareScale: 1.48 + 0.1 * Math.sin(twoPi * 3),
+      indicatorRate: 2.0,
+      cameraShakeX: 0,
+      cameraShakeY: 0,
+      sedimentHeal: 0,
+      drillAudioLevel: 0,
+      pumpAudioLevel: 0.68,
+    };
+  }
+
+  // =========================================================================
+  // Default Mode ('full-cycle'): Complete 4-Phase Seamless Story Cycle
+  // =========================================================================
   let phase: OilRigPhase = 'drilling';
   let phaseProgress = 0;
 
@@ -69,7 +251,6 @@ export function evaluateOilRigState(
     phaseProgress = (progress - 0.85) / 0.15;
   }
 
-  // Normalized drill depth inside seabed cross-section (0.06 = top sediment entry, 1.0 = deep inside oil reservoir)
   let drillDepth = 0.06;
   let bitRotationSpeed = 0.25;
   let pipeVibrationX = 0;
@@ -84,16 +265,12 @@ export function evaluateOilRigState(
   let drillAudioLevel = 0;
   let pumpAudioLevel = 0;
 
-  const timeScale = Math.max(1, durationSeconds / 15);
-
   if (phase === 'drilling') {
-    // Smooth mechanical descent with slight geological resistance ripples
     const ease = easeInOutCubic(phaseProgress);
     const resistance = Math.sin(phaseProgress * Math.PI * 6) * 0.008;
     drillDepth = 0.06 + (0.86 - 0.06) * ease + resistance;
     bitRotationSpeed = 1.0;
 
-    // Active rock/mud debris & subtle pipe vibration ramping smoothly in at loop start
     const rampIn = smoothstep(0, 0.12, phaseProgress);
     debrisIntensity = rampIn * (0.72 + 0.28 * Math.sin(phaseProgress * Math.PI * 10));
     pipeVibrationX = Math.sin(progress * Math.PI * 96 * timeScale) * 1.8 * rampIn;
@@ -101,12 +278,10 @@ export function evaluateOilRigState(
     indicatorRate = 1.0;
     drillAudioLevel = rampIn * 0.92;
   } else if (phase === 'breakthrough') {
-    // Punctures final caprock into the reservoir (0.86 -> 1.0)
     const punchT = easeOutCubic(Math.min(1, phaseProgress / 0.45));
     drillDepth = 0.86 + 0.14 * punchT;
     bitRotationSpeed = 1.0 - 0.65 * smoothstep(0.35, 1.0, phaseProgress);
 
-    // Peak micro screen-shake & gas bubble burst right around breakthrough impact
     const breachT = Math.max(0, (phaseProgress - 0.1) / 0.9);
     const shakeDecay = Math.max(0, 1 - breachT * 1.35);
     cameraShakeX = Math.sin(breachT * Math.PI * 12) * shakeDecay * 6.2;
@@ -116,7 +291,6 @@ export function evaluateOilRigState(
     debrisIntensity = Math.max(0, 1 - phaseProgress * 1.4) * 0.85;
     gasBurstIntensity = Math.sin(Math.min(1, breachT * 1.08) * Math.PI);
 
-    // Oil begins pressurizing upward near the tail end of Phase 2
     oilFlowRate = smoothstep(0.55, 1.0, phaseProgress) * 0.35;
     flareScale = 1.0 + 0.22 * smoothstep(0.4, 1.0, phaseProgress);
     indicatorRate = 1.8;
@@ -126,19 +300,16 @@ export function evaluateOilRigState(
     drillDepth = 1.0;
     bitRotationSpeed = 0.16;
 
-    // Steady high-volume oil extraction rising up the riser pipe
     const rampUp = smoothstep(0, 0.14, phaseProgress);
     const easeTail = 1 - smoothstep(0.88, 1.0, phaseProgress) * 0.15;
     oilFlowRate = (0.35 + 0.65 * rampUp) * easeTail;
 
-    // Noticeably larger, brighter flare stack & rhythmic pulsing rig beacons!
     flareScale = 1.22 + 0.38 * rampUp + Math.sin(phaseProgress * Math.PI * 8) * 0.08;
     indicatorRate = 2.4;
     pipeVibrationX = Math.sin(progress * Math.PI * 44 * timeScale) * 0.7;
     gasBurstIntensity = Math.max(0, 1 - phaseProgress * 3.5) * 0.35;
     pumpAudioLevel = oilFlowRate;
   } else {
-    // Phase 4: stabilizing (0.85..1.00) — decelerate flow & smoothly reset strata/bit to 0%
     const t = easeInOutCubic(phaseProgress);
     oilFlowRate = Math.max(0, (1 - smoothstep(0, 0.55, phaseProgress)) * 0.85);
     drillDepth = 1.0 + (0.06 - 1.0) * smoothstep(0.18, 0.96, phaseProgress);
@@ -148,10 +319,6 @@ export function evaluateOilRigState(
     indicatorRate = 2.4 + (1.0 - 2.4) * t;
     pumpAudioLevel = oilFlowRate * 0.8;
   }
-
-  // Continuous integer-looped phase for oil pulse offsets & bit rotation so seamless loops stay crisp
-  const oilScrollPhase = progress * 14 * timeScale;
-  const bitAngle = progress * Math.PI * 36 * timeScale;
 
   return {
     phase,
@@ -177,11 +344,15 @@ export function evaluateOilRigState(
 
 /**
  * Pure threshold detector for the subsea reservoir breakthrough audio burst.
+ * Only triggers in 'full-cycle' mode (dedicated scenes 1-4 loop continuously without breakthrough resets).
  */
 export function detectOilRigAudioEvents(
   prevProgress: number,
-  nextProgress: number
+  nextProgress: number,
+  cameraMode: OilRigCameraMode = 'full-cycle'
 ): OilRigAudioTrigger[] {
+  if (cameraMode !== 'full-cycle') return [];
+
   const prev = ((prevProgress % 1) + 1) % 1;
   const next = ((nextProgress % 1) + 1) % 1;
   if (Math.abs(next - prev) < 1e-6) return [];
