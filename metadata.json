@@ -1,0 +1,6 @@
+{
+  "name": "Danau Es Diorama",
+  "description": "Diorama pixel-art isometrik 9:16 (1080x1920) di atas danau es malam hari dengan animasi bermain layangan, ice skating berpasangan, teks kaca beku di balik es, dan ekspor video.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
