@@ -1,5 +1,10 @@
 import { useEffect, useRef } from 'react';
-import { DioramaRenderer } from '../diorama/renderer';
+import { Volume2, VolumeX } from 'lucide-react';
+import type { OilRigContinuousAudio } from '../diorama/oilRig';
+import {
+  DioramaRenderer,
+  type DioramaAudioTrigger,
+} from '../diorama/renderer';
 import {
   getCanvasDimensions,
   getPixelGridDimensions,
@@ -17,26 +22,36 @@ export interface StageActions {
 interface DioramaStageProps {
   config: DioramaConfig;
   activeScene: ActiveScene;
+  isMuted: boolean;
   isRecording: boolean;
   recordingProgress: number;
   recordingElapsed: number;
   canvasRef: React.RefObject<HTMLCanvasElement | null>;
   stageActionsRef: React.MutableRefObject<StageActions | null>;
+  onToggleMute: () => void;
   onTransitionStatus: (activeScene: ActiveScene, secondsUntilSwitch: number) => void;
+  onAudioTrigger: (event: DioramaAudioTrigger) => void;
+  onOilRigAudioState: (state: OilRigContinuousAudio) => void;
 }
 
 export function DioramaStage({
   config,
   activeScene,
+  isMuted,
   isRecording,
   recordingProgress,
   recordingElapsed,
   canvasRef,
   stageActionsRef,
+  onToggleMute,
   onTransitionStatus,
+  onAudioTrigger,
+  onOilRigAudioState,
 }: DioramaStageProps) {
   const configRef = useRef<DioramaConfig>(config);
   const statusCbRef = useRef(onTransitionStatus);
+  const audioTriggerCbRef = useRef(onAudioTrigger);
+  const oilRigAudioCbRef = useRef(onOilRigAudioState);
   const rendererRef = useRef<DioramaRenderer | null>(null);
   const wakeLoopRef = useRef<(() => void) | null>(null);
   const prevModeRef = useRef(config.sceneMode);
@@ -56,7 +71,7 @@ export function DioramaStage({
     }
     if (prevThemeRef.current !== config.theme) {
       prevThemeRef.current = config.theme;
-      rendererRef.current?.clearTrails();
+      rendererRef.current?.resetLoopClock();
     }
     if (prevRatioRef.current !== config.aspectRatio) {
       prevRatioRef.current = config.aspectRatio;
@@ -69,6 +84,14 @@ export function DioramaStage({
   useEffect(() => {
     statusCbRef.current = onTransitionStatus;
   }, [onTransitionStatus]);
+
+  useEffect(() => {
+    audioTriggerCbRef.current = onAudioTrigger;
+  }, [onAudioTrigger]);
+
+  useEffect(() => {
+    oilRigAudioCbRef.current = onOilRigAudioState;
+  }, [onOilRigAudioState]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -114,8 +137,30 @@ export function DioramaStage({
 
       const cfg = configRef.current;
       const t0 = performance.now();
-      const state = renderer.renderFrame(ctx, cfg, dt);
+      const state = renderer.renderFrame(
+        ctx,
+        cfg,
+        dt,
+        (evt) => {
+          audioTriggerCbRef.current(evt);
+        },
+        (rigAudio) => {
+          oilRigAudioCbRef.current(rigAudio);
+        }
+      );
       const frameMs = performance.now() - t0;
+
+      if (state.lumberjackPhase) {
+        canvas.dataset.lumberjackPhase = state.lumberjackPhase;
+      } else {
+        delete canvas.dataset.lumberjackPhase;
+      }
+
+      if (state.oilRigPhase) {
+        canvas.dataset.oilRigPhase = state.oilRigPhase;
+      } else {
+        delete canvas.dataset.oilRigPhase;
+      }
 
       const roundedSec = Math.ceil(state.secondsUntilSwitch);
       if (
@@ -194,6 +239,28 @@ export function DioramaStage({
             }
           />
 
+          {/* Quick Mute / Unmute Audio toggle button on preview stage */}
+          <button
+            type="button"
+            onClick={onToggleMute}
+            aria-pressed={isMuted}
+            aria-label={isMuted ? 'Aktifkan suara pratinjau' : 'Bisukan suara pratinjau'}
+            title={isMuted ? 'Aktifkan suara pratinjau' : 'Bisukan suara pratinjau'}
+            className="absolute right-3 top-3 inline-flex h-9 items-center gap-1.5 rounded-lg border border-white/15 bg-[#0B0E12]/75 px-2.5 text-xs font-medium text-[#E8F1F8] backdrop-blur-sm transition-colors hover:border-white/30 hover:bg-[#111720]/90 focus-visible:outline-2 focus-visible:outline-[#56B4E9]"
+          >
+            {isMuted ? (
+              <>
+                <VolumeX className="h-4 w-4 text-[#F28B82]" aria-hidden="true" />
+                <span>Mute</span>
+              </>
+            ) : (
+              <>
+                <Volume2 className="h-4 w-4 text-[#56B4E9]" aria-hidden="true" />
+                <span>Audio</span>
+              </>
+            )}
+          </button>
+
           {/* Subtle non-intrusive bottom recording progress bar strictly during active export */}
           {isRecording && (
             <div
@@ -203,7 +270,7 @@ export function DioramaStage({
             >
               <div className="flex items-center justify-between text-xs font-medium text-[#F5FAFF]">
                 <span>
-                  Merekam {dims.width}×{dims.height}
+                  Merekam {dims.width}×{dims.height} + Audio
                   {config.seamlessLoop ? ' · Seamless Loop' : ''}
                 </span>
                 <span className="font-mono-tabular">

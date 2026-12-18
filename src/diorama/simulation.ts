@@ -640,15 +640,25 @@ export interface VideoFormatSelection {
 }
 
 export function selectBestVideoMimeType(
-  isTypeSupported: (mime: string) => boolean
+  isTypeSupported: (mime: string) => boolean,
+  hasAudio: boolean = false
 ): VideoFormatSelection {
-  const candidates: VideoFormatSelection[] = [
-    { mimeType: 'video/mp4;codecs=avc1.42E01E', extension: 'mp4', label: 'MP4 (H.264)' },
-    { mimeType: 'video/mp4', extension: 'mp4', label: 'MP4' },
-    { mimeType: 'video/webm;codecs=vp9', extension: 'webm', label: 'WebM (VP9)' },
-    { mimeType: 'video/webm;codecs=vp8', extension: 'webm', label: 'WebM (VP8)' },
-    { mimeType: 'video/webm', extension: 'webm', label: 'WebM' },
-  ];
+  const candidates: VideoFormatSelection[] = hasAudio
+    ? [
+        { mimeType: 'video/mp4;codecs=avc1.42E01E,mp4a.40.2', extension: 'mp4', label: 'MP4 (H.264 + AAC)' },
+        { mimeType: 'video/mp4', extension: 'mp4', label: 'MP4' },
+        { mimeType: 'video/webm;codecs=vp9,opus', extension: 'webm', label: 'WebM (VP9 + Opus)' },
+        { mimeType: 'video/webm;codecs=vp8,opus', extension: 'webm', label: 'WebM (VP8 + Opus)' },
+        { mimeType: 'video/webm;codecs=vp9', extension: 'webm', label: 'WebM (VP9)' },
+        { mimeType: 'video/webm', extension: 'webm', label: 'WebM' },
+      ]
+    : [
+        { mimeType: 'video/mp4;codecs=avc1.42E01E', extension: 'mp4', label: 'MP4 (H.264)' },
+        { mimeType: 'video/mp4', extension: 'mp4', label: 'MP4' },
+        { mimeType: 'video/webm;codecs=vp9', extension: 'webm', label: 'WebM (VP9)' },
+        { mimeType: 'video/webm;codecs=vp8', extension: 'webm', label: 'WebM (VP8)' },
+        { mimeType: 'video/webm', extension: 'webm', label: 'WebM' },
+      ];
 
   for (const candidate of candidates) {
     if (isTypeSupported(candidate.mimeType)) {

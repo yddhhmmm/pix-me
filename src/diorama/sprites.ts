@@ -639,3 +639,396 @@ export function drawCornerFrostCrystals(
   drawCorner(true, true, 3);
   ctx.restore();
 }
+
+export interface LumberjackCharacterOptions {
+  pose: 'walk_axe' | 'chop' | 'pickup' | 'carry_logs' | 'idle_axe';
+  facing: 1 | -1;
+  time: number;
+  walkPhase: number;
+  axeSwingAngle: number; // -1 (raised back) to +1 (forward strike)
+  carryLogs: boolean;
+}
+
+/**
+ * Draws a richly detailed 27px-tall Hi-Bit Lumberjack character in red buffalo-plaid flannel,
+ * cozy knit beanie, rugged beard, denim overalls, leather boots, wielding an axe or carrying logs.
+ * Origin: (cx, footY) is bottom-center of boots.
+ */
+export function drawLumberjackCharacter(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  footY: number,
+  opts: LumberjackCharacterOptions
+): void {
+  const x = Math.round(cx);
+  const y = Math.round(footY);
+  const f = opts.facing;
+  const outline = '#1B1418';
+
+  const sVal = Math.sin(opts.walkPhase);
+  const cVal = Math.cos(opts.walkPhase);
+  const isWalking = opts.pose === 'walk_axe' || opts.pose === 'carry_logs';
+  const isPickup = opts.pose === 'pickup';
+
+  const bob = isWalking
+    ? Math.abs(sVal) > 0.55 ? -1 : 0
+    : isPickup
+      ? 2
+      : Math.sin(opts.time * 2.1) > 0.72 ? -1 : 0;
+
+  const by = y + bob;
+  const torsoY = isPickup ? by - 14 : by - 16;
+  const bendX = isPickup ? f * 2 : 0;
+
+  // --- 1. LEGS & RUGGED WORK BOOTS ---
+  if (isWalking) {
+    const step = Math.round(sVal * 2.4);
+    const lx = x - 2 - step;
+    const rx = x + 1 + step;
+    const liftL = cVal > 0.35 ? -1 : 0;
+    const liftR = cVal < -0.35 ? -1 : 0;
+
+    // Back leg
+    px(ctx, lx - 1, by - 7 + liftL, outline, 4, 7);
+    px(ctx, lx, by - 7 + liftL, '#24364E', 2, 4);
+    px(ctx, lx, by - 3 + liftL, '#3B2318', 2, 2);
+    // Front leg
+    px(ctx, rx - 1, by - 7 + liftR, outline, 4, 7);
+    px(ctx, rx, by - 7 + liftR, '#355070', 2, 4);
+    px(ctx, rx, by - 3 + liftR, '#5A3623', 2, 2);
+    px(ctx, rx, by - 3 + liftR, '#7D4D34', 1, 1);
+  } else {
+    const stance = opts.pose === 'chop' ? 1 : 0;
+    px(ctx, x - 4 - stance, y - 7, outline, 4, 7);
+    px(ctx, x + 1 + stance, y - 7, outline, 4, 7);
+    px(ctx, x - 3 - stance, y - 7, '#2A3F5B', 2, 4);
+    px(ctx, x + 2 + stance, y - 7, '#355070', 2, 4);
+    px(ctx, x - 3 - stance, y - 3, '#4A2C1D', 2, 2);
+    px(ctx, x + 2 + stance, y - 3, '#5C3825', 2, 2);
+    px(ctx, x + 2 + stance, y - 3, '#825238', 1, 1);
+  }
+
+  // --- 2. BACK ARM ---
+  const armSwing = isWalking ? Math.round(sVal * 1.4) : 0;
+  if (opts.pose === 'walk_axe' || opts.pose === 'idle_axe') {
+    px(ctx, x - f * 4 - armSwing, torsoY + 2, outline, 3, 5);
+    px(ctx, x - f * 3 - armSwing, torsoY + 3, '#8B2327', 1, 3);
+  }
+
+  // --- 3. RED & CHARCOAL BUFFALO-PLAID FLANNEL SHIRT + SUSPENDERS ---
+  px(ctx, x - 5 + bendX, torsoY, outline, 11, 10);
+  // Base rich crimson flannel
+  px(ctx, x - 4 + bendX, torsoY + 1, '#C93836', 9, 8);
+  // Sunlit highlight on shoulder
+  px(ctx, x - 4 + bendX, torsoY + 1, '#E65E52', 3, 4);
+  // Deep flannel shade on back edge
+  px(ctx, x + 2 + bendX, torsoY + 2, '#8A2124', 3, 7);
+  // Iconic buffalo-plaid dark charcoal check pattern
+  px(ctx, x - 2 + bendX, torsoY + 2, '#2B1D22', 2, 2);
+  px(ctx, x + 1 + bendX, torsoY + 2, '#2B1D22', 2, 2);
+  px(ctx, x - 4 + bendX, torsoY + 4, '#2B1D22', 2, 2);
+  px(ctx, x - 1 + bendX, torsoY + 4, '#2B1D22', 2, 2);
+  px(ctx, x + 2 + bendX, torsoY + 5, '#2B1D22', 2, 2);
+  px(ctx, x - 3 + bendX, torsoY + 6, '#2B1D22', 2, 2);
+  // Leather belt & brass buckle
+  px(ctx, x - 4 + bendX, torsoY + 8, '#3B2318', 9, 1);
+  px(ctx, x + f * 1 + bendX, torsoY + 8, '#E6B655', 2, 1);
+
+  // --- 4. HEAD, COZY BEARD & KNIT BEANIE ---
+  const headY = torsoY - 7;
+  px(ctx, x - 4 + bendX, headY, outline, 9, 7);
+  px(ctx, x - 3 + bendX, headY + 1, '#F2C29B', 7, 5);
+  px(ctx, x - 3 + bendX, headY + 5, '#CFA07D', 7, 1);
+
+  // Full cozy chestnut lumberjack beard
+  px(ctx, x - 3 + bendX, headY + 4, '#4F2E1E', 7, 3);
+  px(ctx, x - 2 + bendX, headY + 6, '#3B2014', 5, 1);
+  px(ctx, x + f * 1 + bendX, headY + 4, '#6E422C', 3, 2);
+
+  // Expressive eyes
+  const frontEyeX = f > 0 ? x + 2 + bendX : x - 2 + bendX;
+  const backEyeX = f > 0 ? x - 1 + bendX : x + 1 + bendX;
+  px(ctx, frontEyeX, headY + 2, '#1A161E', 1, 2);
+  px(ctx, backEyeX, headY + 2, '#1A161E', 1, 2);
+
+  // Warm ochre/mustard knit wool beanie (kupluk)
+  px(ctx, x - 5 + bendX, headY - 1, outline, 11, 3);
+  px(ctx, x - 4 + bendX, headY, '#D49A3A', 9, 1); // ribbed cuff
+  px(ctx, x - 4 + bendX, headY - 3, outline, 9, 3);
+  px(ctx, x - 3 + bendX, headY - 3, '#B87B24', 7, 3);
+  px(ctx, x - 3 + bendX, headY - 3, '#EFC268', 3, 1); // warm sunlight rim
+  px(ctx, x - 2 + bendX, headY - 4, outline, 5, 2);
+  px(ctx, x - 1 + bendX, headY - 4, '#C98A2E', 3, 1);
+
+  // --- 5. FRONT ARM + AXE OR BUNDLE OF CUT LOGS ---
+  if (opts.carryLogs || opts.pose === 'carry_logs') {
+    // Stacked bundle of 3 cut timber logs resting across shoulder!
+    const lx = x - 8;
+    const ly = torsoY - 5;
+    // Lower two logs
+    px(ctx, lx - 1, ly + 1, outline, 18, 4);
+    px(ctx, lx, ly + 2, '#7D5134', 16, 2);
+    px(ctx, lx, ly + 2, '#A36E49', 14, 1);
+    px(ctx, lx + (f > 0 ? 14 : 0), ly + 2, '#E8C99B', 2, 2); // freshly cut log end
+
+    // Upper log resting on top
+    px(ctx, lx, ly - 2, outline, 16, 4);
+    px(ctx, lx + 1, ly - 1, '#8C5C3C', 14, 2);
+    px(ctx, lx + 1, ly - 1, '#B88058', 12, 1);
+    px(ctx, lx + (f > 0 ? 13 : 1), ly - 1, '#F2D8AE', 2, 2);
+
+    // Raised front arm holding logs steady
+    px(ctx, x + f * 1, torsoY + 1, outline, 4, 5);
+    px(ctx, x + f * 2, torsoY + 2, '#E0524A', 2, 2);
+    px(ctx, x + f * 2, torsoY + 1, '#F2C29B', 2, 1);
+  } else if (opts.pose === 'pickup') {
+    // Reaching arms down toward logs
+    px(ctx, x + f * 3 + bendX, torsoY + 4, outline, 4, 6);
+    px(ctx, x + f * 4 + bendX, torsoY + 5, '#D4443E', 2, 3);
+    px(ctx, x + f * 4 + bendX, torsoY + 8, '#F2C29B', 2, 1);
+  } else if (opts.pose === 'chop') {
+    // Dynamic chopping pose driven by axeSwingAngle (-1 raised back -> +1 striking forward!)
+    const swing = opts.axeSwingAngle;
+    const handX = x + f * Math.round(3 + swing * 3);
+    const handY = torsoY + Math.round(2 - Math.max(0, -swing) * 4 + Math.max(0, swing) * 1);
+
+    // Front gripping arm
+    px(ctx, x + f * 2, torsoY + 1, outline, 4, 4);
+    px(ctx, x + f * 3, torsoY + 2, '#E0524A', 2, 2);
+    px(ctx, handX, handY, '#F2C29B', 2, 2);
+
+    // Pixel axe handle & gleaming steel blade pivoting cleanly
+    const angle = swing < 0
+      ? -Math.PI * 0.72 + (swing + 1) * Math.PI * 0.25
+      : -Math.PI * 0.47 + swing * Math.PI * 0.56;
+    const dx = Math.cos(angle) * f;
+    const dy = Math.sin(angle);
+
+    for (let s = -2; s <= 11; s++) {
+      const hx = Math.round(handX + dx * s);
+      const hy = Math.round(handY + dy * s);
+      px(ctx, hx, hy, s < 9 ? '#8F5B36' : '#5E381F', 2, 2);
+    }
+    // Gleaming curved steel axe head at tip
+    const tipX = Math.round(handX + dx * 11);
+    const tipY = Math.round(handY + dy * 11);
+    px(ctx, tipX - 2, tipY - 2, outline, 6, 5);
+    px(ctx, tipX - 1, tipY - 1, '#9BAAB8', 4, 3);
+    px(ctx, tipX + (f > 0 ? 2 : -1), tipY - 1, '#EAF4FC', 1, 3); // sharp silver edge
+  } else {
+    // Walking / idle carrying axe cleanly over shoulder
+    px(ctx, x + f * 3 + armSwing, torsoY + 2, outline, 3, 5);
+    px(ctx, x + f * 4 + armSwing, torsoY + 3, '#E0524A', 1, 3);
+
+    // Axe resting diagonally across back/shoulder
+    const axBaseX = x + f * 4 + armSwing;
+    const axBaseY = torsoY + 4;
+    for (let s = 0; s <= 11; s++) {
+      px(ctx, axBaseX - f * Math.round(s * 0.65), axBaseY - s, '#8A5632', 2, 1);
+    }
+    const headAxX = axBaseX - f * 7;
+    const headAxY = axBaseY - 11;
+    px(ctx, headAxX - 2, headAxY - 2, outline, 6, 5);
+    px(ctx, headAxX - 1, headAxY - 1, '#A6B5C4', 4, 3);
+    px(ctx, headAxX - f * 1, headAxY - 1, '#F0F7FC', 1, 3);
+  }
+}
+
+/**
+ * Draws a cozy rustic Lumberjack Forest log cabin (left side of clearing) with stone chimney,
+ * warm shingled roof, porch overhang, and glowing amber hearth window.
+ */
+export function drawLumberjackCabin(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  baseY: number,
+  accentWindow: string = '#FFBE55'
+): void {
+  const x = Math.round(cx);
+  const y = Math.round(baseY);
+
+  // Stone foundation base
+  px(ctx, x - 22, y - 3, '#1B1517', 44, 4);
+  px(ctx, x - 21, y - 2, '#5D5659', 42, 2);
+  px(ctx, x - 20, y - 2, '#7D7578', 18, 1);
+
+  // Timber log walls (2-tone shaded horizontal cedar logs)
+  px(ctx, x - 21, y - 22, '#1B1314', 42, 20);
+  px(ctx, x - 20, y - 21, '#734832', 28, 18);
+  px(ctx, x + 8, y - 21, '#4F3022', 12, 18);
+  for (let ly = y - 19; ly <= y - 5; ly += 3) {
+    px(ctx, x - 20, ly, '#4D2E20', 28, 1);
+    px(ctx, x - 20, ly - 1, '#8C5B3E', 26, 1);
+    px(ctx, x + 8, ly, '#382016', 12, 1);
+  }
+  // Interlocking protruding corner log ends
+  for (let ly = y - 20; ly <= y - 6; ly += 3) {
+    px(ctx, x - 22, ly, '#9C6947', 2, 2);
+    px(ctx, x + 20, ly, '#452A1D', 2, 2);
+  }
+
+  // Cobblestone chimney on left slope
+  px(ctx, x - 15, y - 39, '#191418', 7, 15);
+  px(ctx, x - 14, y - 38, '#665C61', 5, 13);
+  px(ctx, x - 14, y - 37, '#877B80', 2, 3);
+  px(ctx, x - 12, y - 32, '#877B80', 2, 3);
+  px(ctx, x - 16, y - 40, '#191418', 9, 2);
+  px(ctx, x - 15, y - 39, '#8E8285', 7, 1);
+
+  // Warm cedar-shingled pitched gable roof
+  for (let row = 0; row < 14; row++) {
+    const hw = 24 - Math.round(row * 1.45);
+    if (hw < 2) break;
+    px(ctx, x - hw - 1, y - 22 - row, '#1A1318', hw * 2 + 3, 1);
+    const roofBase = row % 2 === 0 ? '#4D322E' : '#3E2726';
+    px(ctx, x - hw, y - 22 - row, roofBase, hw * 2 + 1, 1);
+    // Warm sunlit upper-left roof rim
+    px(ctx, x - hw, y - 22 - row, '#7A4E40', Math.max(2, Math.round(hw * 0.55)), 1);
+  }
+  // Roof ridge beam
+  px(ctx, x - 5, y - 36, '#8F604C', 11, 2);
+
+  // Welcoming timber door on right side facing the forest
+  px(ctx, x + 10, y - 15, '#1B1110', 8, 13);
+  px(ctx, x + 11, y - 14, '#6E4229', 6, 12);
+  px(ctx, x + 11, y - 14, '#8A5637', 2, 11);
+  px(ctx, x + 15, y - 9, '#F0C45A', 1, 1); // brass doorknob
+
+  // Warm glowing 4-pane window with timber shutters
+  px(ctx, x - 14, y - 17, '#1C1110', 14, 10);
+  px(ctx, x - 13, y - 16, accentWindow, 12, 8);
+  px(ctx, x - 13, y - 16, '#FFF2C2', 5, 3); // warm lantern glow reflection
+  px(ctx, x - 7, y - 16, '#4D2C1D', 1, 8);
+  px(ctx, x - 13, y - 12, '#4D2C1D', 12, 1);
+  // Wooden flower sill
+  px(ctx, x - 15, y - 7, '#1B1110', 16, 2);
+  px(ctx, x - 14, y - 7, '#8A5A3C', 14, 1);
+}
+
+/**
+ * Draws the large majestic target Hi-Bit pine tree on the right side of the clearing.
+ * Supports optional axe notch cut marks as chopping progresses!
+ * Origin: (cx, baseY) is bottom-center of trunk.
+ */
+export function drawLargeTargetPine(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  baseY: number,
+  notchLevel: number = 0
+): void {
+  const x = Math.round(cx);
+  const y = Math.round(baseY);
+  const outline = '#131A16';
+
+  // Thick textured pine trunk with sunlit left bark highlight
+  px(ctx, x - 5, y - 18, outline, 11, 19);
+  px(ctx, x - 4, y - 17, '#6B422B', 9, 17);
+  px(ctx, x - 4, y - 17, '#8E5A3C', 3, 16);
+  px(ctx, x + 2, y - 17, '#47291A', 3, 17);
+  // Root flare
+  px(ctx, x - 7, y - 2, outline, 15, 3);
+  px(ctx, x - 6, y - 1, '#5D3824', 13, 2);
+
+  // V-shaped axe cut notch appearing on left side of trunk during chopping
+  if (notchLevel > 0) {
+    const depth = Math.min(5, 1 + notchLevel);
+    px(ctx, x - 5, y - 8, '#1B1412', depth, 3);
+    px(ctx, x - 4, y - 7, '#E8C896', Math.max(1, depth - 1), 2); // pale fresh inner wood!
+  }
+
+  // 6 lush layered evergreen bough tiers (tall, ~62px total height)
+  const tiers = [
+    { baseY: y - 14, hw: 20, h: 10 },
+    { baseY: y - 22, hw: 18, h: 10 },
+    { baseY: y - 30, hw: 15, h: 9 },
+    { baseY: y - 38, hw: 12, h: 9 },
+    { baseY: y - 45, hw: 9, h: 8 },
+    { baseY: y - 51, hw: 6, h: 8 },
+  ];
+
+  for (const tier of tiers) {
+    for (let r = 0; r < tier.h; r++) {
+      const w = Math.max(0, Math.round(tier.hw * (1 - r / (tier.h + 1))));
+      const ry = tier.baseY - r;
+      // Soft dark sel-out border
+      px(ctx, x - w - 1, ry, outline, w * 2 + 3, 1);
+      // Deep shaded forest pine base
+      px(ctx, x - w, ry, '#1B3A2C', w * 2 + 1, 1);
+      // Midtone lush evergreen center/left
+      if (w >= 1) {
+        px(ctx, x - w, ry, '#2A5940', Math.max(1, Math.round(w * 1.35)), 1);
+      }
+      // Golden morning/afternoon sunlight rim highlight on left/upper needles
+      if (w >= 2 && r >= 2) {
+        px(ctx, x - w, ry, '#4C8456', Math.max(1, Math.round(w * 0.55)), 1);
+        if (r >= tier.h - 3) {
+          px(ctx, x - Math.max(1, w - 1), ry, '#7BA864', Math.max(1, Math.round(w * 0.35)), 1);
+        }
+      }
+    }
+    // Scalloped lower pine bough shadow tufts
+    px(ctx, x - tier.hw + 2, tier.baseY + 1, outline, 3, 1);
+    px(ctx, x - 1, tier.baseY + 1, outline, 3, 1);
+    px(ctx, x + tier.hw - 4, tier.baseY + 1, outline, 3, 1);
+  }
+
+  // Pointed sunlit crown tip
+  px(ctx, x - 1, y - 61, outline, 3, 3);
+  px(ctx, x, y - 60, '#6B9C5A', 1, 2);
+}
+
+/**
+ * Draws the remaining pine tree stump with fresh pale wood cross-section ring.
+ */
+export function drawTreeStump(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  baseY: number
+): void {
+  const x = Math.round(cx);
+  const y = Math.round(baseY);
+  const outline = '#1B1414';
+
+  px(ctx, x - 7, y - 2, outline, 15, 3);
+  px(ctx, x - 5, y - 7, outline, 11, 7);
+  px(ctx, x - 4, y - 6, '#6B422B', 9, 6);
+  px(ctx, x - 4, y - 6, '#8F5B3D', 3, 5);
+  px(ctx, x + 2, y - 6, '#46281A', 3, 6);
+  // Freshly sawn pale top wood surface
+  px(ctx, x - 4, y - 7, '#F0D5A6', 9, 2);
+  px(ctx, x - 2, y - 7, '#D8B178', 5, 1);
+}
+
+/**
+ * Draws a neat stacked pile of cut firewood/timber logs with pale circular cut ends.
+ */
+export function drawLogPile(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  baseY: number,
+  rows: number = 2
+): void {
+  const x = Math.round(cx);
+  const y = Math.round(baseY);
+  const outline = '#1A1314';
+
+  const drawSingleLog = (lx: number, ly: number) => {
+    px(ctx, lx - 8, ly - 3, outline, 17, 5);
+    px(ctx, lx - 7, ly - 2, '#7B4E32', 15, 3);
+    px(ctx, lx - 7, ly - 2, '#A36D48', 13, 1);
+    // Freshly cut circular pale wood end on right
+    px(ctx, lx + 5, ly - 2, '#EED3A4', 3, 3);
+    px(ctx, lx + 6, ly - 1, '#C79B63', 1, 1);
+  };
+
+  drawSingleLog(x - 3, y);
+  drawSingleLog(x + 4, y + 1);
+  if (rows >= 2) {
+    drawSingleLog(x, y - 3);
+  }
+  if (rows >= 3) {
+    drawSingleLog(x - 4, y - 6);
+    drawSingleLog(x + 2, y - 6);
+  }
+}
+

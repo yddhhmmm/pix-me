@@ -1,4 +1,19 @@
 import {
+  detectLumberjackAudioEvents,
+  evaluateLumberjackState,
+  type LumberjackAudioTrigger,
+} from './lumberjack';
+import type {
+  OilRigAudioTrigger,
+  OilRigContinuousAudio,
+} from './oilRig';
+import {
+  OilRigSceneLayer,
+  renderOilRigStaticBackdrop,
+} from './oilRigRenderer';
+
+export type DioramaAudioTrigger = LumberjackAudioTrigger | OilRigAudioTrigger;
+import {
   computeKiteRigs,
   computeSceneTransitionState,
   createSeededRng,
@@ -22,6 +37,11 @@ import {
   drawHiBitPine,
   drawHiBitStreetLamp,
   drawHiBitTent,
+  drawLargeTargetPine,
+  drawLogPile,
+  drawLumberjackCabin,
+  drawLumberjackCharacter,
+  drawTreeStump,
   type HiBitCharacterOptions,
 } from './sprites';
 import {
@@ -131,6 +151,11 @@ export class DioramaRenderer {
 
   private simTime: number = 0;
   private transitionTime: number = 0;
+  private lastLumberjackProgress: number = -1;
+
+  private treeCanvas: HTMLCanvasElement;
+  private treeCtx: CanvasRenderingContext2D;
+  private oilRigLayer: OilRigSceneLayer;
 
   constructor() {
     this.backdropCanvas = this.createOffscreen(1080, 1920);
@@ -144,6 +169,10 @@ export class DioramaRenderer {
 
     this.propCanvas = this.createOffscreen(96, 96);
     this.propCtx = this.getCtx(this.propCanvas, false);
+
+    this.treeCanvas = this.createOffscreen(96, 96);
+    this.treeCtx = this.getCtx(this.treeCanvas, false);
+    this.oilRigLayer = new OilRigSceneLayer();
 
     // Lightweight half-res frosted text buffer (fast blur, silky smooth upscale into cached backdrop)
     this.frostedTextCanvas = this.createOffscreen(540, 960);
@@ -275,12 +304,15 @@ export class DioramaRenderer {
   public resetLoopClock(): void {
     this.simTime = 0;
     this.transitionTime = 0;
+    this.lastLumberjackProgress = -1;
     this.clearTrails();
   }
 
   public clearTrails(): void {
     this.skateTrails = [];
     this.lastSkaterPositions.clear();
+    this.lastLumberjackProgress = -1;
+    this.oilRigLayer.resetClock();
   }
 
   private stampProp(
@@ -335,6 +367,13 @@ export class DioramaRenderer {
     const scale = config.pixelScale;
     const propScale = Math.max(3, scale);
     const accent = config.palette.accentColor;
+
+    if (config.theme === 'offshore-oil-rig') {
+      renderOilRigStaticBackdrop(ctx, config, width, height, (target, cfg, w, h) =>
+        this.compositeFrostedTextOnto(target, cfg, w, h)
+      );
+      return;
+    }
 
     if (config.theme === 'winter-ice') {
       // Smooth HD-2D Night Sky (no coarse checkerboard dithering!)
@@ -696,6 +735,191 @@ export class DioramaRenderer {
     ctx.moveTo(0, wireY);
     ctx.quadraticCurveTo(width * 0.5, wireY + 76, width, wireY + 6);
     ctx.stroke();
+
+    if (config.theme !== 'lumberjack-forest') {
+      return;
+    }
+
+    // =========================================================================
+    // THEME #5: LUMBERJACK FOREST (Warm Golden Morning/Afternoon Pine Clearing)
+    // =========================================================================
+    ctx.clearRect(0, 0, width, height);
+
+    // 1. Soft Golden-Amber Morning/Afternoon Forest Sky
+    const forestSky = ctx.createLinearGradient(0, 0, 0, horizonY + 35);
+    forestSky.addColorStop(0, config.palette.skyTop);
+    forestSky.addColorStop(0.42, mixHex(config.palette.skyTop, '#8E5A5E', 0.48));
+    forestSky.addColorStop(0.78, mixHex('#D88B5A', accent, 0.52));
+    forestSky.addColorStop(1, mixHex('#F6CF8C', accent, 0.58));
+    ctx.fillStyle = forestSky;
+    ctx.fillRect(0, 0, width, horizonY + 35);
+
+    // Soft warm low sun glow on left-upper canopy horizon
+    const sunX = width * 0.24;
+    const sunY = horizonY * 0.54;
+    const sunGlow = ctx.createRadialGradient(sunX, sunY, 16, sunX, sunY, width * 0.62);
+    sunGlow.addColorStop(0, hexAlpha('#FFF1C6', 0.52));
+    sunGlow.addColorStop(0.35, hexAlpha(accent, 0.28));
+    sunGlow.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = sunGlow;
+    ctx.fillRect(0, 0, width, horizonY + 120);
+
+    // Distant hazy woodland mountain silhouettes
+    this.drawMountainRidge(
+      ctx,
+      width,
+      horizonY + 10,
+      86,
+      58,
+      24,
+      0.0044,
+      0.7,
+      mixHex(config.palette.skyTop, '#534556', 0.5)
+    );
+    this.drawMountainRidge(
+      ctx,
+      width,
+      horizonY + 16,
+      34,
+      40,
+      18,
+      0.0068,
+      2.3,
+      mixHex(config.palette.groundBottom, '#26342A', 0.58)
+    );
+
+    // Subtle misty forest backdrop band behind treeline
+    const mistGrad = ctx.createLinearGradient(0, horizonY - 40, 0, horizonY + 60);
+    mistGrad.addColorStop(0, 'rgba(255, 226, 172, 0)');
+    mistGrad.addColorStop(0.55, hexAlpha(accent, 0.22));
+    mistGrad.addColorStop(1, 'rgba(255, 226, 172, 0)');
+    ctx.fillStyle = mistGrad;
+    ctx.fillRect(0, horizonY - 40, width, 100);
+
+    // 2. Warm Mossy Forest Clearing Floor
+    const groundGrad = ctx.createLinearGradient(0, horizonY + 10, 0, height);
+    groundGrad.addColorStop(0, mixHex(config.palette.groundBottom, '#3B4A2F', 0.45));
+    groundGrad.addColorStop(0.45, config.palette.groundBottom);
+    groundGrad.addColorStop(1, mixHex(config.palette.groundBottom, '#171E14', 0.58));
+    ctx.fillStyle = groundGrad;
+    ctx.fillRect(0, horizonY + 10, width, height - horizonY);
+
+    // Warm sunlit clearing center patch & winding dirt footpath between cabin and target tree
+    const pathY = groundTopY + (groundBottomY - groundTopY) * 0.56;
+    const clearingGlow = ctx.createRadialGradient(
+      width * 0.54,
+      pathY,
+      20,
+      width * 0.54,
+      pathY,
+      width * 0.46
+    );
+    clearingGlow.addColorStop(0, hexAlpha('#C49C5C', 0.22));
+    clearingGlow.addColorStop(0.55, hexAlpha('#6E7C44', 0.12));
+    clearingGlow.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = clearingGlow;
+    ctx.fillRect(0, horizonY + 10, width, height - horizonY);
+
+    // Soft packed dirt trail from cabin porch (left) to target pine (right)
+    ctx.save();
+    ctx.fillStyle = hexAlpha('#6E5238', 0.46);
+    ctx.beginPath();
+    ctx.ellipse(width * 0.5, pathY + 10, width * 0.31, 34, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = hexAlpha('#8A6A49', 0.34);
+    ctx.beginPath();
+    ctx.ellipse(width * 0.5, pathY + 8, width * 0.25, 18, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Subtle crisp Hi-Bit grass tufts & wildflowers dotted around clearing
+    const grassRng = createSeededRng(7712);
+    ctx.save();
+    for (let i = 0; i < 42; i++) {
+      const gx = width * (0.06 + grassRng() * 0.88);
+      const gy = groundTopY + grassRng() * (groundBottomY - groundTopY);
+      if (Math.abs(gy - pathY) < 42 && gx > width * 0.2 && gx < width * 0.8) continue;
+      ctx.fillStyle = grassRng() > 0.45 ? '#4C6438' : '#384D2C';
+      ctx.fillRect(Math.round(gx), Math.round(gy), scale, scale * 2);
+      ctx.fillRect(Math.round(gx + scale), Math.round(gy + scale * 0.5), scale, scale * 1.5);
+      if (grassRng() > 0.78) {
+        ctx.fillStyle = accent;
+        ctx.fillRect(Math.round(gx), Math.round(gy - scale), scale, scale);
+      }
+    }
+    ctx.restore();
+
+    // 3. Background Hi-Bit Pine Forest Treeline framing the clearing
+    const bgPines: Array<{ nx: number; dy: number; h: number }> = [
+      { nx: 0.06, dy: 20, h: 28 },
+      { nx: 0.14, dy: 12, h: 24 },
+      { nx: 0.34, dy: 10, h: 22 },
+      { nx: 0.44, dy: 14, h: 25 },
+      { nx: 0.54, dy: 12, h: 26 },
+      { nx: 0.64, dy: 10, h: 22 },
+      { nx: 0.86, dy: 18, h: 29 },
+      { nx: 0.94, dy: 24, h: 31 },
+    ];
+    for (const p of bgPines) {
+      this.propCtx.clearRect(0, 0, 96, 96);
+      drawHiBitPine(this.propCtx, 48, 86, p.h, false, '#1A2D24', '#2C4936');
+      this.stampProp(ctx, width * p.nx, horizonY + p.dy, propScale);
+    }
+
+    // 4. Cozy Lumberjack Wooden Cabin on the left side of the clearing!
+    const cabinX = width * 0.19;
+    const cabinY = pathY - 14;
+    // Soft warm hearth glow spilling onto porch & grass
+    const cabinGlow = ctx.createRadialGradient(
+      cabinX - 18,
+      cabinY - 26,
+      10,
+      cabinX,
+      cabinY,
+      195
+    );
+    cabinGlow.addColorStop(0, hexAlpha(accent, 0.34));
+    cabinGlow.addColorStop(0.55, hexAlpha(accent, 0.1));
+    cabinGlow.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = cabinGlow;
+    ctx.beginPath();
+    ctx.arc(cabinX, cabinY - 12, 195, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Cabin ground shadow
+    ctx.fillStyle = 'rgba(10, 14, 10, 0.38)';
+    ctx.beginPath();
+    ctx.ellipse(cabinX + 10, cabinY + 6, 92, 22, 0.08, 0, Math.PI * 2);
+    ctx.fill();
+
+    this.propCtx.clearRect(0, 0, 96, 96);
+    drawLumberjackCabin(this.propCtx, 48, 86, accent);
+    this.stampProp(ctx, cabinX, cabinY, Math.max(4.1, scale * 1.05));
+
+    // 5. Soft Diagonal Volumetric God Rays filtering through the forest canopy!
+    ctx.save();
+    const rayAngles = [
+      { xTop: width * 0.05, wTop: 90, xBot: width * 0.36, wBot: 170, alpha: 0.1 },
+      { xTop: width * 0.24, wTop: 110, xBot: width * 0.64, wBot: 220, alpha: 0.11 },
+      { xTop: width * 0.48, wTop: 75, xBot: width * 0.88, wBot: 160, alpha: 0.08 },
+    ];
+    for (const ray of rayAngles) {
+      const rGrad = ctx.createLinearGradient(ray.xTop, 0, ray.xBot, height * 0.88);
+      rGrad.addColorStop(0, hexAlpha('#FFF0C4', ray.alpha));
+      rGrad.addColorStop(0.65, hexAlpha(accent, ray.alpha * 0.55));
+      rGrad.addColorStop(1, 'rgba(255, 240, 196, 0)');
+      ctx.fillStyle = rGrad;
+      ctx.beginPath();
+      ctx.moveTo(ray.xTop, 0);
+      ctx.lineTo(ray.xTop + ray.wTop, 0);
+      ctx.lineTo(ray.xBot + ray.wBot, height * 0.9);
+      ctx.lineTo(ray.xBot, height * 0.9);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+
+    this.compositeFrostedTextOnto(ctx, config, width, height);
   }
 
   private drawMountainRidge(
@@ -1596,10 +1820,282 @@ export class DioramaRenderer {
     this.drawWeatherLayer(ctx, bounds, config, this.simTime);
   }
 
+  private renderLumberjackDynamic(
+    ctx: CanvasRenderingContext2D,
+    bounds: SceneBounds,
+    config: DioramaConfig,
+    onAudioTrigger?: (event: LumberjackAudioTrigger) => void
+  ): { phase: ReturnType<typeof evaluateLumberjackState>['phase']; progress: number } {
+    const { width, height, groundTopY, groundBottomY } = bounds;
+    const scale = config.pixelScale;
+    const accent = config.palette.accentColor;
+
+    // Synchronize full 6-phase story cleanly to exportDuration (10s / 15s / 30s)
+    const progress = (((this.simTime / config.exportDuration) % 1) + 1) % 1;
+    const state = evaluateLumberjackState(progress, config.exportDuration, bounds);
+
+    // Emit frame-accurate audio events on axe hits & tree crash impact
+    if (this.lastLumberjackProgress >= 0 && !config.isPaused && onAudioTrigger) {
+      const events = detectLumberjackAudioEvents(this.lastLumberjackProgress, progress);
+      for (const evt of events) {
+        onAudioTrigger(evt);
+      }
+    }
+    this.lastLumberjackProgress = progress;
+
+    // Apply subtle micro screen-shake during tree crash impact
+    ctx.save();
+    if (Math.abs(state.cameraShakeX) > 0.1 || Math.abs(state.cameraShakeY) > 0.1) {
+      ctx.translate(state.cameraShakeX, state.cameraShakeY);
+    }
+
+    // 1. Cozy Cabin Chimney Smoke Wisps (left cabin)
+    const pathY = groundTopY + (groundBottomY - groundTopY) * 0.56;
+    const cabinScale = Math.max(4.1, scale * 1.05);
+    const chimneyX = width * 0.19 - 12 * cabinScale;
+    const chimneyY = pathY - 14 - 40 * cabinScale;
+    const wSmoke = loopOmega(1.15, config.exportDuration, config.seamlessLoop);
+    ctx.save();
+    ctx.imageSmoothingEnabled = true;
+    for (let s = 0; s < 5; s++) {
+      const cycle = (((this.simTime * 0.19 + s / 5) % 1) + 1) % 1;
+      const sx = chimneyX + Math.sin(this.simTime * wSmoke + s * 1.4) * (10 + cycle * 28) + cycle * 24;
+      const sy = chimneyY - 6 - cycle * 145;
+      const sr = 16 + cycle * 36;
+      ctx.globalAlpha = Math.sin(cycle * Math.PI) * 0.25;
+      ctx.drawImage(this.smokeCanvas, sx - sr, sy - sr, sr * 2, sr * 2);
+    }
+    ctx.restore();
+
+    // 2. Cabin Porch Firewood Pile (grows neatly when Lumberjack drops off logs!)
+    this.propCtx.clearRect(0, 0, 96, 96);
+    drawLogPile(this.propCtx, 48, 86, state.cabinLogsAdded ? 3 : 2);
+    this.stampProp(ctx, state.woodpileX, state.charY - 6, scale);
+
+    // 3. Target Pine Tree Stump (visible once felled or regrowing)
+    if (state.stumpVisible) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(12, 16, 10, 0.34)';
+      ctx.beginPath();
+      ctx.ellipse(state.treeBaseX + 6, state.treeBaseY + 2, 26, 8, 0.1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      this.propCtx.clearRect(0, 0, 96, 96);
+      drawTreeStump(this.propCtx, 48, 86);
+      this.stampProp(ctx, state.treeBaseX, state.treeBaseY, Math.max(3.5, scale));
+    }
+
+    // 4. Cut Felled Log Stack (appears right after tree collapses, until Lumberjack hoists them)
+    if (state.felledLogsVisible && state.felledLogsAlpha > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = state.felledLogsAlpha;
+      this.propCtx.clearRect(0, 0, 96, 96);
+      drawLogPile(this.propCtx, 48, 86, 2);
+      this.stampProp(ctx, state.treeBaseX + 36, state.treeBaseY + 8, Math.max(3.5, scale));
+      ctx.restore();
+    }
+
+    // 5. Majestic Target Hi-Bit Pine Tree (Standing + Chopping Shake / Falling Pivot / Smooth Regrow!)
+    if (state.treeOpacity > 0.01) {
+      const treeScale = Math.max(4.3, scale * 1.15);
+      const notchLevel =
+        state.phase === 'chop'
+          ? Math.min(5, state.chopIndex + (state.chopImpact > 0.1 ? 1 : 0))
+          : state.phase === 'tree_fall'
+            ? 5
+            : 0;
+
+      // Ground tree shadow
+      ctx.save();
+      ctx.globalAlpha = state.treeOpacity * 0.36;
+      ctx.fillStyle = '#0D140E';
+      ctx.beginPath();
+      ctx.ellipse(
+        state.treeBaseX + 18 + Math.sin(state.treeFallAngle) * 70,
+        state.treeBaseY + 4,
+        64 * (0.5 + state.treeScaleY * 0.5),
+        17,
+        0.1,
+        0,
+        Math.PI * 2
+      );
+      ctx.fill();
+      ctx.restore();
+
+      // Soft magical warm-golden nature glow during Phase 6 smooth regrow
+      if (state.regrowGlow > 0.01) {
+        this.drawSoftGlow(
+          ctx,
+          state.treeBaseX,
+          state.treeBaseY - 40 * state.treeScaleY,
+          85,
+          accent,
+          state.regrowGlow * 0.36
+        );
+      }
+
+      this.treeCtx.clearRect(0, 0, 96, 96);
+      this.treeCtx.imageSmoothingEnabled = false;
+      drawLargeTargetPine(this.treeCtx, 48, 86, notchLevel);
+
+      ctx.save();
+      ctx.globalAlpha = state.treeOpacity;
+      ctx.imageSmoothingEnabled = false;
+      ctx.translate(state.treeBaseX + state.treeShakeX, state.treeBaseY);
+      if (state.treeFallAngle > 0.001) {
+        ctx.rotate(state.treeFallAngle);
+      }
+      if (state.treeScaleY !== 1) {
+        ctx.scale(0.65 + state.treeScaleY * 0.35, state.treeScaleY);
+      }
+      ctx.drawImage(
+        this.treeCanvas,
+        0,
+        0,
+        96,
+        96,
+        -48 * treeScale,
+        -86 * treeScale,
+        96 * treeScale,
+        96 * treeScale
+      );
+      ctx.restore();
+    }
+
+    // 6. Flying Wood Chips & Falling Pine Needles on Every Axe Hit (Phase 2)
+    if (state.chopImpact > 0.01) {
+      const burstT = 1 - state.chopImpact;
+      const originX = state.treeBaseX - 18;
+      const originY = state.treeBaseY - 28;
+      ctx.save();
+      for (let i = 0; i < 9; i++) {
+        const seedAngle = -2.6 + (i / 8) * 1.9 + Math.sin(state.chopIndex * 3.1 + i) * 0.25;
+        const speed = 44 + (i % 3) * 28;
+        const pxX = originX + Math.cos(seedAngle) * speed * burstT;
+        const pxY = originY + Math.sin(seedAngle) * speed * burstT + 95 * burstT * burstT;
+        const sz = Math.max(3, Math.round(scale * (i % 2 === 0 ? 1.15 : 0.85)));
+        ctx.globalAlpha = state.chopImpact;
+        ctx.fillStyle = i % 3 === 0 ? '#F2D6A2' : i % 3 === 1 ? '#B87E4E' : '#4C8456';
+        ctx.fillRect(Math.round(pxX), Math.round(pxY), sz, sz);
+      }
+      // Falling green pine needles drifting down from canopy!
+      for (let n = 0; n < 7; n++) {
+        const nx = state.treeBaseX + (n - 3) * 24 + Math.sin(burstT * 8 + n) * 10;
+        const ny = state.treeBaseY - 125 - (n % 3) * 26 + burstT * 110;
+        ctx.globalAlpha = state.chopImpact * 0.9;
+        ctx.fillStyle = n % 2 === 0 ? '#5F9658' : '#356644';
+        ctx.fillRect(Math.round(nx), Math.round(ny), Math.max(3, scale), Math.max(2, Math.round(scale * 0.7)));
+      }
+      ctx.restore();
+    }
+
+    // 7. Rising Pixel Dust Puff Cloud on Tree Fall Impact (Phase 3)
+    if (state.dustBurst > 0.01) {
+      ctx.save();
+      ctx.imageSmoothingEnabled = true;
+      for (let d = 0; d < 6; d++) {
+        const dx = state.treeBaseX + 20 + d * 26;
+        const dy = state.treeBaseY + 2 - state.dustBurst * (18 + (d % 3) * 14);
+        const dr = 18 + state.dustBurst * 26;
+        ctx.globalAlpha = state.dustBurst * 0.34;
+        ctx.drawImage(this.smokeCanvas, dx - dr, dy - dr, dr * 2, dr * 2);
+      }
+      ctx.restore();
+    }
+
+    // 8. Hi-Bit Lumberjack Character with soft contact shadow & golden woodland sunlight rim
+    const sw = 56;
+    const sh = 56;
+    const ox = 28;
+    const oy = 46;
+
+    this.spriteCtx.clearRect(0, 0, sw, sh);
+    this.spriteCtx.imageSmoothingEnabled = false;
+    drawLumberjackCharacter(this.spriteCtx, ox, oy, {
+      pose: state.pose,
+      facing: state.facing,
+      time: this.simTime,
+      walkPhase: state.walkPhase,
+      axeSwingAngle: state.axeSwingAngle,
+      carryLogs: state.carryLogs,
+    });
+
+    // Directional ground shadow
+    ctx.save();
+    ctx.globalAlpha = 0.34;
+    ctx.fillStyle = '#0D130B';
+    ctx.beginPath();
+    ctx.ellipse(
+      state.charX + 3 * scale,
+      state.charY + 1.5 * scale,
+      10.5 * scale,
+      3.2 * scale,
+      0.14,
+      0,
+      Math.PI * 2
+    );
+    ctx.fill();
+    ctx.restore();
+
+    // Soft warm sunlit rim glow
+    this.drawSoftGlow(ctx, state.charX, state.charY - 12 * scale, 22 * scale, accent, 0.2);
+
+    // Crisp Hi-Bit Lumberjack sprite blit
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(
+      this.spriteCanvas,
+      0,
+      0,
+      sw,
+      sh,
+      state.charX - ox * scale,
+      state.charY - oy * scale,
+      sw * scale,
+      sh * scale
+    );
+    ctx.restore();
+
+    // 9. Gentle Drifting Golden Sunlit Forest Dust Motes (even when weather is 'none')
+    const wMote = loopOmega(1.4, config.exportDuration, config.seamlessLoop);
+    this.ensureGlowSprite(accent);
+    ctx.save();
+    ctx.imageSmoothingEnabled = true;
+    for (let m = 0; m < 14; m++) {
+      const p = this.weatherParticles[m];
+      const pos = evaluateParticlePosition(
+        p,
+        this.simTime * 0.45,
+        'embers',
+        config.exportDuration,
+        config.seamlessLoop
+      );
+      const mx = pos.x * width;
+      const my = height * (0.14 + pos.y * 0.72);
+      const pulse = 0.35 + 0.65 * Math.sin(this.simTime * wMote + p.phase);
+      const mr = 8 + p.depth * 8;
+      ctx.globalAlpha = 0.24 * pulse;
+      ctx.drawImage(this.glowCanvas, mx - mr, my - mr, mr * 2, mr * 2);
+      ctx.globalAlpha = 0.55 * pulse;
+      ctx.fillStyle = '#FFF5CC';
+      ctx.fillRect(Math.round(mx), Math.round(my), Math.max(2, Math.round(scale * 0.65)), Math.max(2, Math.round(scale * 0.65)));
+    }
+    ctx.restore();
+
+    // Optional user-selected weather overlay (Salju / Hujan / Bara)
+    this.drawWeatherLayer(ctx, bounds, config, this.simTime);
+
+    ctx.restore();
+    return { phase: state.phase, progress };
+  }
+
   public renderFrame(
     targetCtx: CanvasRenderingContext2D,
     config: DioramaConfig,
-    dtSeconds: number
+    dtSeconds: number,
+    onAudioTrigger?: (event: DioramaAudioTrigger) => void,
+    onOilRigAudioState?: (state: OilRigContinuousAudio) => void
   ): SceneTransitionState {
     const { width, height } = getCanvasDimensions(config.aspectRatio);
     const bounds = getSceneBounds(width, height, config.aspectRatio);
@@ -1641,6 +2137,41 @@ export class DioramaRenderer {
       case 'cozy-night':
         this.renderCozyNightDynamic(targetCtx, bounds, config);
         break;
+      case 'lumberjack-forest': {
+        const lj = this.renderLumberjackDynamic(targetCtx, bounds, config, onAudioTrigger);
+        transition.lumberjackPhase = lj.phase;
+        transition.lumberjackProgress = lj.progress;
+        break;
+      }
+      case 'offshore-oil-rig': {
+        const rig = this.oilRigLayer.renderDynamic(
+          targetCtx,
+          width,
+          height,
+          config,
+          this.simTime,
+          {
+            drawSoftGlow: (c, x, y, r, col, a) => this.drawSoftGlow(c, x, y, r, col, a),
+            smokeCanvas: this.smokeCanvas,
+            drawTwinklingStars: (alpha) =>
+              this.drawTwinklingStars(
+                targetCtx,
+                { ...bounds, horizonY: Math.round(height * 0.35) },
+                this.simTime,
+                config.exportDuration,
+                config.seamlessLoop,
+                alpha
+              ),
+            drawWeatherLayer: () =>
+              this.drawWeatherLayer(targetCtx, bounds, config, this.simTime),
+          },
+          onAudioTrigger,
+          onOilRigAudioState
+        );
+        transition.oilRigPhase = rig.phase;
+        transition.oilRigProgress = rig.progress;
+        break;
+      }
     }
 
     targetCtx.restore();

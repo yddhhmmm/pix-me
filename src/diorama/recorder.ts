@@ -17,7 +17,7 @@ export interface RecorderHandle {
   stopEarly: () => void;
 }
 
-export function detectSupportedVideoFormat(): {
+export function detectSupportedVideoFormat(hasAudio: boolean = true): {
   supported: boolean;
   format: VideoFormatSelection;
 } {
@@ -34,7 +34,7 @@ export function detectSupportedVideoFormat(): {
     } catch {
       return false;
     }
-  });
+  }, hasAudio);
 
   return { supported: true, format };
 }
@@ -50,7 +50,8 @@ export function triggerBlobDownload(url: string, filename: string): void {
 }
 
 /**
- * Starts a 60 FPS MediaRecorder capture from the native 1080x1920 or 1080x1080 HD-2D canvas.
+ * Starts a 60 FPS MediaRecorder capture combining the HD-2D canvas video stream
+ * AND the live Web Audio API MediaStreamAudioDestinationNode track into one video file!
  */
 export function startCanvasRecording(
   canvas: HTMLCanvasElement,
@@ -58,6 +59,7 @@ export function startCanvasRecording(
   meta: {
     theme: ThemeId;
     aspectRatio: AspectRatio;
+    audioStream?: MediaStream | null;
   },
   callbacks: {
     onProgress: (elapsedSeconds: number, ratio: number) => void;
@@ -65,7 +67,9 @@ export function startCanvasRecording(
     onError: (message: string) => void;
   }
 ): RecorderHandle | null {
-  const { supported, format } = detectSupportedVideoFormat();
+  const audioTracks = meta.audioStream ? meta.audioStream.getAudioTracks() : [];
+  const hasAudio = audioTracks.length > 0;
+  const { supported, format } = detectSupportedVideoFormat(hasAudio);
   if (!supported || typeof canvas.captureStream !== 'function') {
     callbacks.onError(
       'Browser ini belum mendukung perekaman MediaRecorder pada canvas.'
@@ -74,23 +78,26 @@ export function startCanvasRecording(
   }
 
   const dims = getCanvasDimensions(meta.aspectRatio);
-  const stream = canvas.captureStream(60);
+  const canvasStream = canvas.captureStream(60);
+  const videoTracks = canvasStream.getVideoTracks();
+  const combinedStream = new MediaStream([...videoTracks, ...audioTracks]);
   const chunks: BlobPart[] = [];
 
   let recorder: MediaRecorder;
   try {
     const options: MediaRecorderOptions = {
       videoBitsPerSecond: 12_000_000,
+      audioBitsPerSecond: 192_000,
     };
     if (format.mimeType) {
       options.mimeType = format.mimeType;
     }
-    recorder = new MediaRecorder(stream, options);
+    recorder = new MediaRecorder(combinedStream, options);
   } catch {
     try {
-      recorder = new MediaRecorder(stream);
+      recorder = new MediaRecorder(combinedStream);
     } catch {
-      stream.getTracks().forEach((track) => track.stop());
+      videoTracks.forEach((track) => track.stop());
       callbacks.onError('Gagal memulai perekam video pada browser ini.');
       return null;
     }
@@ -99,8 +106,9 @@ export function startCanvasRecording(
   const startTime = performance.now();
   let stopped = false;
 
-  const cleanupTracks = () => {
-    stream.getTracks().forEach((track) => track.stop());
+  const cleanupVideoTracks = () => {
+    // Only stop the temporary canvas video tracks — keep the shared Web Audio destination track live!
+    videoTracks.forEach((track) => track.stop());
   };
 
   recorder.ondataavailable = (event: BlobEvent) => {
@@ -113,13 +121,13 @@ export function startCanvasRecording(
     if (stopped) return;
     stopped = true;
     window.clearInterval(timerId);
-    cleanupTracks();
+    cleanupVideoTracks();
     callbacks.onError('Terjadi kendala saat merekam frame video.');
   };
 
   recorder.onstop = () => {
     window.clearInterval(timerId);
-    cleanupTracks();
+    cleanupVideoTracks();
     const elapsed = Math.min(
       durationSeconds,
       (performance.now() - startTime) / 1000

@@ -9,7 +9,9 @@ export type ThemeId =
   | 'winter-ice'
   | 'rainy-street'
   | 'sunset-campfire'
-  | 'cozy-night';
+  | 'cozy-night'
+  | 'lumberjack-forest'
+  | 'offshore-oil-rig';
 
 export type WeatherMode = 'snow' | 'rain' | 'embers' | 'none';
 
@@ -34,6 +36,7 @@ export interface ThemePreset {
   minCharacters: number;
   maxCharacters: number;
   defaultFrostedText: string;
+  bgmPrompt: string;
 }
 
 export const THEME_PRESETS: Record<ThemeId, ThemePreset> = {
@@ -51,6 +54,8 @@ export const THEME_PRESETS: Record<ThemeId, ThemePreset> = {
     minCharacters: 1,
     maxCharacters: 8,
     defaultFrostedText: 'MALAM BEKU\nDANAU ES',
+    bgmPrompt:
+      'Cozy winter midnight lo-fi ambient loop, shimmering celesta bells, warm muffled felt piano chords, soft icy pad textures, slow 72 BPM, nostalgic snowy frozen lake atmosphere, seamless loop, instrumental only',
   },
   'rainy-street': {
     id: 'rainy-street',
@@ -66,6 +71,8 @@ export const THEME_PRESETS: Record<ThemeId, ThemePreset> = {
     minCharacters: 1,
     maxCharacters: 6,
     defaultFrostedText: '',
+    bgmPrompt:
+      'Melancholic rainy night lo-fi jazzhop loop, warm vintage Rhodes electric piano seventh chords, gentle tape warmth, soft muted sub bass, cozy late night wet asphalt streetlamp mood, 76 BPM, seamless loop, no vocals',
   },
   'sunset-campfire': {
     id: 'sunset-campfire',
@@ -81,6 +88,8 @@ export const THEME_PRESETS: Record<ThemeId, ThemePreset> = {
     minCharacters: 1,
     maxCharacters: 6,
     defaultFrostedText: '',
+    bgmPrompt:
+      'Warm golden sunset campfire chillhop loop, fingerpicked nylon acoustic guitar arpeggios, mellow analog pad swells, soft earthy warmth, relaxing twilight forest camping vibe, 74 BPM, seamless loop, instrumental',
   },
   'cozy-night': {
     id: 'cozy-night',
@@ -96,6 +105,42 @@ export const THEME_PRESETS: Record<ThemeId, ThemePreset> = {
     minCharacters: 1,
     maxCharacters: 6,
     defaultFrostedText: '',
+    bgmPrompt:
+      'Dreamy cozy midnight city rooftop ambient lo-fi loop, soft muffled Rhodes chords, delicate kalimba plucks, warm low-pass synth pad, peaceful firefly night atmosphere, 70 BPM, seamless loop, instrumental',
+  },
+  'lumberjack-forest': {
+    id: 'lumberjack-forest',
+    label: 'Lumberjack Forest',
+    subtitle: 'Hutan pinus hangat · Cerita penebang kayu',
+    defaultWeather: 'none',
+    defaultPalette: {
+      skyTop: '#36283E',
+      groundBottom: '#2B3324',
+      accentColor: '#F6B965',
+    },
+    defaultCharacterCount: 1,
+    minCharacters: 1,
+    maxCharacters: 1,
+    defaultFrostedText: '',
+    bgmPrompt:
+      'Relaxed cozy woodland folk lo-fi loop, gentle fingerstyle acoustic guitar, warm wooden marimba and soft flute pad, golden morning pine forest cabin atmosphere, peaceful rustic charm, 78 BPM, seamless loop, instrumental',
+  },
+  'offshore-oil-rig': {
+    id: 'offshore-oil-rig',
+    label: 'Offshore Oil Rig',
+    subtitle: 'Pengeboran laut dalam · Penampang vertikal',
+    defaultWeather: 'none',
+    defaultPalette: {
+      skyTop: '#0D1524',
+      groundBottom: '#072238',
+      accentColor: '#F5A63B',
+    },
+    defaultCharacterCount: 3,
+    minCharacters: 1,
+    maxCharacters: 4,
+    defaultFrostedText: '',
+    bgmPrompt:
+      'Deep atmospheric modern industrial maritime ambient loop, warm low-pass analog synth pads, subtle hypnotic rhythmic sub pulse, distant ocean twilight offshore oil platform mood, calm cinematic documentary soundtrack, 80 BPM, seamless loop, instrumental only',
   },
 };
 
@@ -104,7 +149,57 @@ export const THEME_LIST: ThemePreset[] = [
   THEME_PRESETS['rainy-street'],
   THEME_PRESETS['sunset-campfire'],
   THEME_PRESETS['cozy-night'],
+  THEME_PRESETS['lumberjack-forest'],
+  THEME_PRESETS['offshore-oil-rig'],
 ];
+
+export interface AudioConfig {
+  musicEnabled: boolean;
+  musicVolume: number; // 0..1 (default 0.4)
+  sfxEnabled: boolean;
+  sfxVolume: number; // 0..1 (default 0.6)
+  customBgmVolume: number; // 0..1 (default 0.55)
+  customBgmName: string | null;
+  isMuted: boolean;
+}
+
+export type LumberjackPhase =
+  | 'walk_to_tree'
+  | 'chop'
+  | 'tree_fall'
+  | 'pickup'
+  | 'walk_home'
+  | 'regrow';
+
+export interface LumberjackState {
+  phase: LumberjackPhase;
+  progress: number; // 0..1
+  phaseProgress: number; // 0..1
+  charX: number;
+  charY: number;
+  facing: 1 | -1;
+  pose: 'walk_axe' | 'chop' | 'pickup' | 'carry_logs' | 'idle_axe';
+  walkPhase: number;
+  axeSwingAngle: number;
+  carryLogs: boolean;
+  cabinLogsAdded: boolean;
+  chopIndex: number;
+  chopImpact: number;
+  treeBaseX: number;
+  treeBaseY: number;
+  treeShakeX: number;
+  treeFallAngle: number;
+  treeOpacity: number;
+  treeScaleY: number;
+  stumpVisible: boolean;
+  felledLogsVisible: boolean;
+  felledLogsAlpha: number;
+  cameraShakeX: number;
+  cameraShakeY: number;
+  dustBurst: number;
+  regrowGlow: number;
+  woodpileX: number;
+}
 
 export interface DioramaConfig {
   theme: ThemeId;
@@ -114,7 +209,7 @@ export interface DioramaConfig {
   kiteCharacterCount: number; // 1 to 6
   skatingCharacterCount: number; // 2 to 8 (even pairs)
   themeCharacterCount: number; // 1 to 6 for non-winter themes
-  pixelScale: PixelScale; // 2 to 6, default 3 (Hi-Bit 360x640 / 360x360)
+  pixelScale: PixelScale; // 2 to 6, default 4 (Hi-Bit 270x480 / 270x270)
   weather: WeatherMode;
   palette: CustomPalette;
   frostedText: string;
@@ -129,12 +224,43 @@ export interface Point2D {
   y: number;
 }
 
+export type OilRigPhase =
+  | 'drilling'
+  | 'breakthrough'
+  | 'pumping'
+  | 'stabilizing';
+
+export interface OilRigState {
+  phase: OilRigPhase;
+  progress: number; // 0..1
+  phaseProgress: number; // 0..1
+  drillDepth: number; // 0.06..1.0 normalized depth into seabed strata
+  bitAngle: number;
+  bitRotationSpeed: number;
+  pipeVibrationX: number;
+  debrisIntensity: number;
+  gasBurstIntensity: number;
+  oilFlowRate: number; // 0..1 upward crude oil flow speed/visibility
+  oilScrollPhase: number;
+  flareScale: number; // 1.0 normal -> 1.6 during pumping
+  indicatorRate: number;
+  cameraShakeX: number;
+  cameraShakeY: number;
+  sedimentHeal: number; // 0..1 smooth strata heal during Phase 4
+  drillAudioLevel: number; // 0..1
+  pumpAudioLevel: number; // 0..1
+}
+
 export interface SceneTransitionState {
   activeScene: ActiveScene;
   kiteWeight: number;
   skatingWeight: number;
   cycleProgress: number;
   secondsUntilSwitch: number;
+  lumberjackPhase?: LumberjackPhase;
+  lumberjackProgress?: number;
+  oilRigPhase?: OilRigPhase;
+  oilRigProgress?: number;
 }
 
 export interface SceneBounds {

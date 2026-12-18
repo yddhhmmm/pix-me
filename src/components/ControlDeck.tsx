@@ -1,10 +1,16 @@
+import { useRef, useState } from 'react';
 import {
+  Check,
+  Copy,
   Download,
+  Music,
   Pause,
   Play,
   RotateCcw,
   Square,
+  Upload,
   Video,
+  X,
 } from 'lucide-react';
 import type { RecordingResult } from '../diorama/recorder';
 import { getPixelGridDimensions } from '../diorama/simulation';
@@ -14,6 +20,7 @@ import {
   THEME_PRESETS,
   type ActiveScene,
   type AspectRatio,
+  type AudioConfig,
   type DioramaConfig,
   type ExportDuration,
   type PixelScale,
@@ -24,6 +31,7 @@ import {
 
 interface ControlDeckProps {
   config: DioramaConfig;
+  audioConfig: AudioConfig;
   activeScene: ActiveScene;
   secondsUntilSwitch: number;
   videoFormatLabel: string;
@@ -31,8 +39,12 @@ interface ControlDeckProps {
   recordingElapsed: number;
   lastRecording: RecordingResult | null;
   recordingError: string | null;
+  bgmUploadError: string | null;
   onSelectTheme: (theme: ThemeId) => void;
   onUpdateConfig: (patch: Partial<DioramaConfig>) => void;
+  onUpdateAudio: (patch: Partial<AudioConfig>) => void;
+  onUploadCustomBgm: (file: File) => void;
+  onClearCustomBgm: () => void;
   onToggleRecording: () => void;
   onResetDefaults: () => void;
 }
@@ -57,6 +69,7 @@ const RATIO_OPTIONS: Array<{ value: AspectRatio; label: string; sub: string }> =
 
 export function ControlDeck({
   config,
+  audioConfig,
   activeScene,
   secondsUntilSwitch,
   videoFormatLabel,
@@ -64,14 +77,23 @@ export function ControlDeck({
   recordingElapsed,
   lastRecording,
   recordingError,
+  bgmUploadError,
   onSelectTheme,
   onUpdateConfig,
+  onUpdateAudio,
+  onUploadCustomBgm,
+  onClearCustomBgm,
   onToggleRecording,
   onResetDefaults,
 }: ControlDeckProps) {
+  const [promptCopied, setPromptCopied] = useState(false);
+  const bgmInputRef = useRef<HTMLInputElement | null>(null);
+
   const grid = getPixelGridDimensions(config.pixelScale, config.aspectRatio);
   const activePreset = THEME_PRESETS[config.theme];
   const isWinter = config.theme === 'winter-ice';
+  const isLumberjack = config.theme === 'lumberjack-forest';
+  const hasCustomBgm = Boolean(audioConfig.customBgmName);
 
   const showingWinterKite =
     isWinter &&
@@ -97,6 +119,40 @@ export function ControlDeck({
       }
     } else {
       onUpdateConfig({ themeCharacterCount: val });
+    }
+  };
+
+  const handleCopyPrompt = async () => {
+    const prompt = activePreset.bgmPrompt;
+    let copied = false;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(prompt);
+        copied = true;
+      }
+    } catch {
+      copied = false;
+    }
+
+    if (!copied) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = prompt;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.left = '-9999px';
+        document.body.appendChild(ta);
+        ta.select();
+        copied = document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch {
+        copied = false;
+      }
+    }
+
+    if (copied) {
+      setPromptCopied(true);
+      window.setTimeout(() => setPromptCopied(false), 2000);
     }
   };
 
@@ -417,7 +473,7 @@ export function ControlDeck({
                   Karakter
                 </label>
                 <span className="font-mono-tabular text-[#56B4E9]">
-                  {charCountValue}
+                  {isLumberjack ? '1 (Cerita)' : charCountValue}
                 </span>
               </div>
               <input
@@ -426,11 +482,12 @@ export function ControlDeck({
                 min={charMin}
                 max={charMax}
                 step={charStep}
+                disabled={isLumberjack}
                 value={charCountValue}
                 onChange={(e) =>
                   handleCharacterCountChange(parseInt(e.target.value, 10))
                 }
-                className="studio-slider"
+                className="studio-slider disabled:opacity-45"
               />
             </div>
           </div>
@@ -493,6 +550,219 @@ export function ControlDeck({
               </div>
             )}
           </div>
+        </div>
+
+        {/* 4. Audio & Atmosfer Suara (Web Audio API + Upload BGM + Salin Prompt) */}
+        <div className="space-y-3 px-5 py-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold text-[#E6EEF5]">
+              Audio &amp; Atmosfer Suara
+            </h2>
+            <span className="text-[11px] text-[#8FA3B8]">
+              Ikut terekam di video
+            </span>
+          </div>
+
+          {/* Built-in Procedural Lo-Fi Ambient Music */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={audioConfig.musicEnabled && !hasCustomBgm}
+                  aria-label="Aktifkan Musik Ambient Bawaan"
+                  disabled={hasCustomBgm}
+                  onClick={() =>
+                    onUpdateAudio({ musicEnabled: !audioConfig.musicEnabled })
+                  }
+                  className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-[#56B4E9] disabled:opacity-40 ${
+                    audioConfig.musicEnabled && !hasCustomBgm
+                      ? 'bg-[#56B4E9]'
+                      : 'bg-[#263342]'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform ${
+                      audioConfig.musicEnabled && !hasCustomBgm
+                        ? 'translate-x-4.5'
+                        : 'translate-x-0.5'
+                    }`}
+                  />
+                </button>
+                <label
+                  htmlFor="music-volume-slider"
+                  className="text-xs font-medium text-[#C5D5E4] truncate"
+                >
+                  Musik Ambient {hasCustomBgm ? '(Diganti BGM)' : ''}
+                </label>
+              </div>
+              <span className="font-mono-tabular text-xs text-[#56B4E9]">
+                {Math.round(audioConfig.musicVolume * 100)}%
+              </span>
+            </div>
+            <input
+              id="music-volume-slider"
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              disabled={!audioConfig.musicEnabled || hasCustomBgm}
+              value={audioConfig.musicVolume}
+              onChange={(e) =>
+                onUpdateAudio({ musicVolume: parseFloat(e.target.value) })
+              }
+              className="studio-slider disabled:opacity-40"
+            />
+          </div>
+
+          {/* Theme-Synchronized SFX */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={audioConfig.sfxEnabled}
+                  aria-label="Aktifkan Efek Suara Tema"
+                  onClick={() =>
+                    onUpdateAudio({ sfxEnabled: !audioConfig.sfxEnabled })
+                  }
+                  className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-[#56B4E9] ${
+                    audioConfig.sfxEnabled ? 'bg-[#56B4E9]' : 'bg-[#263342]'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform ${
+                      audioConfig.sfxEnabled ? 'translate-x-4.5' : 'translate-x-0.5'
+                    }`}
+                  />
+                </button>
+                <label
+                  htmlFor="sfx-volume-slider"
+                  className="text-xs font-medium text-[#C5D5E4] truncate"
+                >
+                  Efek Suara (SFX Tema)
+                </label>
+              </div>
+              <span className="font-mono-tabular text-xs text-[#56B4E9]">
+                {Math.round(audioConfig.sfxVolume * 100)}%
+              </span>
+            </div>
+            <input
+              id="sfx-volume-slider"
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              disabled={!audioConfig.sfxEnabled}
+              value={audioConfig.sfxVolume}
+              onChange={(e) =>
+                onUpdateAudio({ sfxVolume: parseFloat(e.target.value) })
+              }
+              className="studio-slider disabled:opacity-40"
+            />
+          </div>
+
+          {/* Upload Custom BGM (MP3/WAV) + Independent Volume */}
+          <div className="space-y-2 rounded-lg border border-[#1E2835] bg-[#0B0F15] p-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <Music className="h-3.5 w-3.5 shrink-0 text-[#8FA3B8]" aria-hidden="true" />
+                <span className="text-xs font-medium text-[#C5D5E4] truncate">
+                  {audioConfig.customBgmName ?? 'Upload BGM Kustom (MP3 / WAV)'}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <input
+                  ref={bgmInputRef}
+                  type="file"
+                  accept="audio/mpeg,audio/wav,audio/ogg,audio/*,.mp3,.wav"
+                  aria-label="Pilih file BGM kustom MP3 atau WAV"
+                  className="sr-only"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) {
+                      onUploadCustomBgm(file);
+                    }
+                    e.target.value = '';
+                  }}
+                />
+                <button
+                  type="button"
+                  disabled={isRecording}
+                  onClick={() => bgmInputRef.current?.click()}
+                  className="inline-flex h-7 items-center gap-1 rounded-md border border-[#263445] bg-[#151D27] px-2 text-[11px] font-medium text-[#D5E3F0] transition-colors hover:border-[#3A4F66] hover:text-white disabled:opacity-45 whitespace-nowrap"
+                >
+                  <Upload className="h-3 w-3" aria-hidden="true" />
+                  {hasCustomBgm ? 'Ganti' : 'Unggah'}
+                </button>
+                {hasCustomBgm && (
+                  <button
+                    type="button"
+                    disabled={isRecording}
+                    aria-label="Hapus BGM kustom"
+                    onClick={onClearCustomBgm}
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-[#2E2226] bg-[#1E161A] text-[#E89898] transition-colors hover:bg-[#2C1C20] disabled:opacity-45"
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {hasCustomBgm && (
+              <div>
+                <div className="mb-1 flex items-center justify-between text-[11px]">
+                  <label htmlFor="custom-bgm-volume-slider" className="text-[#94ABC0]">
+                    Volume BGM Kustom (Loop Otomatis)
+                  </label>
+                  <span className="font-mono-tabular text-[#56B4E9]">
+                    {Math.round(audioConfig.customBgmVolume * 100)}%
+                  </span>
+                </div>
+                <input
+                  id="custom-bgm-volume-slider"
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={audioConfig.customBgmVolume}
+                  onChange={(e) =>
+                    onUpdateAudio({
+                      customBgmVolume: parseFloat(e.target.value),
+                    })
+                  }
+                  className="studio-slider"
+                />
+              </div>
+            )}
+
+            {bgmUploadError && (
+              <p role="alert" className="text-[11px] text-[#F28B82]">
+                {bgmUploadError}
+              </p>
+            )}
+          </div>
+
+          {/* Copy English BGM Prompt for Active Theme */}
+          <button
+            type="button"
+            onClick={handleCopyPrompt}
+            className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-lg border border-[#24303D] bg-[#141B24] px-3 text-xs font-medium text-[#C8D8E8] transition-colors hover:border-[#394D63] hover:text-white focus-visible:outline-2 focus-visible:outline-[#56B4E9]"
+          >
+            {promptCopied ? (
+              <>
+                <Check className="h-3.5 w-3.5 text-[#5BD69C]" aria-hidden="true" />
+                Prompt BGM Tersalin ke Clipboard!
+              </>
+            ) : (
+              <>
+                <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                Salin Prompt BGM Tema Ini
+              </>
+            )}
+          </button>
         </div>
       </div>
 
@@ -604,7 +874,7 @@ export function ControlDeck({
             ) : (
               <>
                 <Video className="h-4 w-4" aria-hidden="true" />
-                Record &amp; Export Video
+                Render &amp; Download Video
               </>
             )}
           </button>
