@@ -1,20 +1,16 @@
 import { useEffect, useRef } from 'react';
 import { Volume2, VolumeX } from 'lucide-react';
-import type { OilRigContinuousAudio } from '../diorama/oilRig';
-import {
-  DioramaRenderer,
-  type DioramaAudioTrigger,
-} from '../diorama/renderer';
+import { DioramaRenderer } from '../diorama/renderer';
 import {
   getCanvasDimensions,
   getPixelGridDimensions,
 } from '../diorama/simulation';
-import {
-  OIL_RIG_CAMERA_OPTIONS,
-  THEME_PRESETS,
-  type ActiveScene,
-  type DioramaConfig,
-} from '../diorama/types';
+import type { ActiveScene, DioramaConfig } from '../diorama/types';
+import { getThemePlugin } from '../themes/registry';
+import type {
+  ThemeAudioEvent,
+  ThemeContinuousAudioPatch,
+} from '../themes/types';
 
 export interface StageActions {
   resetLoopClock: () => void;
@@ -31,8 +27,8 @@ interface DioramaStageProps {
   stageActionsRef: React.MutableRefObject<StageActions | null>;
   onToggleMute: () => void;
   onTransitionStatus: (activeScene: ActiveScene, secondsUntilSwitch: number) => void;
-  onAudioTrigger: (event: DioramaAudioTrigger) => void;
-  onOilRigAudioState: (state: OilRigContinuousAudio) => void;
+  onAudioTrigger: (event: ThemeAudioEvent) => void;
+  onContinuousAudio: (patch: ThemeContinuousAudioPatch) => void;
 }
 
 export function DioramaStage({
@@ -47,12 +43,12 @@ export function DioramaStage({
   onToggleMute,
   onTransitionStatus,
   onAudioTrigger,
-  onOilRigAudioState,
+  onContinuousAudio,
 }: DioramaStageProps) {
   const configRef = useRef<DioramaConfig>(config);
   const statusCbRef = useRef(onTransitionStatus);
   const audioTriggerCbRef = useRef(onAudioTrigger);
-  const oilRigAudioCbRef = useRef(onOilRigAudioState);
+  const continuousAudioCbRef = useRef(onContinuousAudio);
   const rendererRef = useRef<DioramaRenderer | null>(null);
   const wakeLoopRef = useRef<(() => void) | null>(null);
   const prevModeRef = useRef(config.sceneMode);
@@ -83,7 +79,6 @@ export function DioramaStage({
       prevRatioRef.current = config.aspectRatio;
       rendererRef.current?.clearTrails();
     }
-    // Wake the render loop if it was parked in paused state (either to paint 1 updated frame or resume playback)
     wakeLoopRef.current?.();
   }, [config]);
 
@@ -96,8 +91,8 @@ export function DioramaStage({
   }, [onAudioTrigger]);
 
   useEffect(() => {
-    oilRigAudioCbRef.current = onOilRigAudioState;
-  }, [onOilRigAudioState]);
+    continuousAudioCbRef.current = onContinuousAudio;
+  }, [onContinuousAudio]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -122,7 +117,6 @@ export function DioramaStage({
     const scheduleNext = (frameMs: number) => {
       if (disposed || isScheduled) return;
       isScheduled = true;
-      // If software rendering takes > 14ms, yield briefly so UI & compositor stay responsive
       if (frameMs > 14) {
         timerId = window.setTimeout(() => {
           timerId = 0;
@@ -150,8 +144,8 @@ export function DioramaStage({
         (evt) => {
           audioTriggerCbRef.current(evt);
         },
-        (rigAudio) => {
-          oilRigAudioCbRef.current(rigAudio);
+        (patch) => {
+          continuousAudioCbRef.current(patch);
         }
       );
       const frameMs = performance.now() - t0;
@@ -169,8 +163,9 @@ export function DioramaStage({
       }
 
       const roundedSec = Math.ceil(state.secondsUntilSwitch);
+      const plugin = getThemePlugin(cfg.theme);
       if (
-        cfg.theme === 'winter-ice' &&
+        plugin.supportsWinterSubScenes &&
         (state.activeScene !== lastReportedScene ||
           (cfg.sceneMode === 'auto' && roundedSec !== lastReportedSec))
       ) {
@@ -179,7 +174,6 @@ export function DioramaStage({
         statusCbRef.current(state.activeScene, roundedSec);
       }
 
-      // Park RAF completely when paused (0% CPU until unpaused or config changes)
       if (!cfg.isPaused) {
         scheduleNext(frameMs);
       }
@@ -206,20 +200,19 @@ export function DioramaStage({
 
   const dims = getCanvasDimensions(config.aspectRatio);
   const grid = getPixelGridDimensions(config.pixelScale, config.aspectRatio);
-  const preset = THEME_PRESETS[config.theme];
+  const plugin = getThemePlugin(config.theme);
 
-  const rigCameraOption = OIL_RIG_CAMERA_OPTIONS.find(
+  const activeCameraOption = plugin.cameraModes?.find(
     (o) => o.value === config.oilRigCameraMode
   );
 
-  const sceneSummary =
-    config.theme === 'winter-ice'
-      ? activeScene === 'kite'
-        ? `${preset.label} · Bermain Layangan`
-        : `${preset.label} · Ice Skating`
-      : config.theme === 'offshore-oil-rig' && rigCameraOption
-        ? `${preset.label} · ${rigCameraOption.shortLabel}`
-        : preset.label;
+  const sceneSummary = plugin.supportsWinterSubScenes
+    ? activeScene === 'kite'
+      ? `${plugin.label} · Bermain Layangan`
+      : `${plugin.label} · Ice Skating`
+    : activeCameraOption
+      ? `${plugin.label} · ${activeCameraOption.shortLabel}`
+      : plugin.label;
 
   const isSquare = config.aspectRatio === '1:1';
 

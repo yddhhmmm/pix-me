@@ -1,128 +1,22 @@
-import type { LumberjackAudioTrigger } from './lumberjack';
-import type { OilRigAudioTrigger, OilRigContinuousAudio } from './oilRig';
 import type { ActiveScene, AudioConfig, ThemeId } from './types';
+import { getThemePlugin } from '../themes/registry';
+import type {
+  ThemeAudioEvent,
+  ThemeContinuousAudioPatch,
+  ThemeSfxTickContext,
+} from '../themes/types';
 
 function midiToFreq(midi: number): number {
   return 440 * Math.pow(2, (midi - 69) / 12);
 }
 
-interface ThemeHarmony {
-  chords: number[][]; // 4-bar cozy chord progression (MIDI notes)
-  melodyScale: number[]; // warm pentatonic melody notes
-  stepMs: number;
-  filterCutoff: number;
-  padType: OscillatorType;
-  pluckType: OscillatorType;
-  padGain: number;
-  pluckGain: number;
-}
-
-const THEME_HARMONIES: Record<ThemeId, ThemeHarmony> = {
-  'winter-ice': {
-    // Shimmering Cm9 -> Abmaj7 -> Fm9 -> Gsus4
-    chords: [
-      [48, 55, 62, 63, 67],
-      [44, 51, 55, 60, 67],
-      [41, 48, 55, 60, 63],
-      [43, 50, 55, 60, 62],
-    ],
-    melodyScale: [72, 74, 75, 79, 82, 84],
-    stepMs: 950,
-    filterCutoff: 1250,
-    padType: 'sine',
-    pluckType: 'sine',
-    padGain: 0.14,
-    pluckGain: 0.085,
-  },
-  'rainy-street': {
-    // Warm melancholic Rhodes Dm9 -> G13 -> Cmaj9 -> A7sus4
-    chords: [
-      [50, 57, 60, 64, 69],
-      [43, 53, 59, 64, 69],
-      [48, 55, 59, 62, 67],
-      [45, 52, 55, 62, 67],
-    ],
-    melodyScale: [62, 64, 67, 69, 72, 74],
-    stepMs: 880,
-    filterCutoff: 960,
-    padType: 'triangle',
-    pluckType: 'sine',
-    padGain: 0.13,
-    pluckGain: 0.09,
-  },
-  'sunset-campfire': {
-    // Warm acoustic sunset Em7 -> Cadd9 -> G -> Dsus4
-    chords: [
-      [40, 47, 50, 55, 59],
-      [48, 55, 60, 62, 67],
-      [43, 50, 55, 59, 62],
-      [50, 57, 62, 67, 69],
-    ],
-    melodyScale: [64, 67, 69, 71, 74, 76],
-    stepMs: 820,
-    filterCutoff: 1120,
-    padType: 'sine',
-    pluckType: 'triangle',
-    padGain: 0.11,
-    pluckGain: 0.105,
-  },
-  'cozy-night': {
-    // Peaceful lo-fi Fmaj9 -> Dm9 -> Bbmaj7 -> C9
-    chords: [
-      [41, 48, 52, 55, 60],
-      [50, 57, 60, 64, 69],
-      [46, 53, 57, 62, 65],
-      [48, 55, 58, 62, 64],
-    ],
-    melodyScale: [65, 67, 69, 72, 74, 77],
-    stepMs: 1020,
-    filterCutoff: 900,
-    padType: 'sine',
-    pluckType: 'sine',
-    padGain: 0.145,
-    pluckGain: 0.08,
-  },
-  'lumberjack-forest': {
-    // Relaxed woodland folk Dmaj9 -> Bm7 -> Gmaj7 -> A6
-    chords: [
-      [50, 57, 61, 64, 66],
-      [47, 54, 57, 62, 66],
-      [43, 50, 54, 59, 62],
-      [45, 52, 57, 61, 66],
-    ],
-    melodyScale: [62, 64, 66, 69, 71, 74, 76],
-    stepMs: 780,
-    filterCutoff: 1200,
-    padType: 'triangle',
-    pluckType: 'triangle',
-    padGain: 0.105,
-    pluckGain: 0.115,
-  },
-  'offshore-oil-rig': {
-    // Deep modern industrial-maritime ambient Em9 -> Cmaj7 -> Am9 -> Bsus4
-    chords: [
-      [40, 47, 54, 55, 59],
-      [36, 48, 52, 55, 59],
-      [45, 52, 55, 59, 60],
-      [47, 54, 57, 59, 64],
-    ],
-    melodyScale: [52, 55, 59, 62, 64, 67, 71],
-    stepMs: 750,
-    filterCutoff: 840,
-    padType: 'triangle',
-    pluckType: 'sine',
-    padGain: 0.155,
-    pluckGain: 0.085,
-  },
-};
-
 /**
- * Complete Web Audio API Studio Engine:
- * - Procedural warm lo-fi / cozy pentatonic ambient synthesizer per theme
- * - Theme-synchronized ambient SFX beds + frame-accurate one-shot SFX (axe chop & tree fall)
- * - Custom BGM file (MP3/WAV) seamless loop player (auto-overrides built-in music, preserves SFX)
- * - Dual bus routing: Preview speakers (with instant Mute/Unmute) + MediaStreamAudioDestinationNode
- *   so ALL audio (music + custom BGM + SFX) is automatically muxed into exported video!
+ * Plugin-Driven Web Audio API Studio Engine:
+ * - Zero hardcoded theme branches; reads harmonies, ambient noise beds, periodic SFX,
+ *   machinery drones, and frame-synced audio events dynamically from `src/themes/registry.ts`.
+ * - Custom BGM file (MP3/WAV) seamless loop player (auto-overrides built-in music, preserves SFX).
+ * - Dual bus routing: Preview speakers (instant Mute/Unmute) + MediaStreamAudioDestinationNode
+ *   so ALL audio (music + custom BGM + SFX) is automatically muxed into exported video.
  */
 export class StudioAudioEngine {
   private ctx: AudioContext | null = null;
@@ -142,15 +36,17 @@ export class StudioAudioEngine {
   private windLfo: OscillatorNode | null = null;
   private windLfoGain: GainNode | null = null;
 
-  // Dedicated Offshore Oil Rig underwater muffled machinery / drill / pump bus
-  private rigDroneOsc: OscillatorNode | null = null;
-  private rigDroneGain: GainNode | null = null;
+  // Reusable muffled machinery / rotary / hydraulic pump synth channels enabled by plugins that opt in
+  private machineryDroneOsc: OscillatorNode | null = null;
+  private machineryDroneGain: GainNode | null = null;
   private drillOsc: OscillatorNode | null = null;
   private drillGain: GainNode | null = null;
   private pumpOsc: OscillatorNode | null = null;
   private pumpGain: GainNode | null = null;
-  private oilRigDrillLevel: number = 0;
-  private oilRigPumpLevel: number = 0;
+  private continuousAudio: ThemeContinuousAudioPatch = {
+    drillLevel: 0,
+    pumpLevel: 0,
+  };
 
   private customBgmBuffer: AudioBuffer | null = null;
   private customBgmSource: AudioBufferSourceNode | null = null;
@@ -188,7 +84,6 @@ export class StudioAudioEngine {
       data[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.045;
       b6 = white * 0.115926;
     }
-    // Tiny crossfade at loop seam so 3s noise buffer loops without clicks
     const fade = 1024;
     for (let i = 0; i < fade; i++) {
       const t = i / fade;
@@ -209,7 +104,6 @@ export class StudioAudioEngine {
     const ctx = new AudioCtx();
     this.ctx = ctx;
 
-    // Master mix + gentle limiter/compressor so layers stay plush and never clip
     const compressor = ctx.createDynamicsCompressor();
     compressor.threshold.value = -10;
     compressor.knee.value = 18;
@@ -231,10 +125,11 @@ export class StudioAudioEngine {
     compressor.connect(mediaDest);
 
     // Music Bus with warm low-pass filter & subtle ambient stereo echo tail
+    const initialHarmony = getThemePlugin(this.currentTheme).audio.harmony;
     const musicBus = ctx.createGain();
     const musicFilter = ctx.createBiquadFilter();
     musicFilter.type = 'lowpass';
-    musicFilter.frequency.value = THEME_HARMONIES[this.currentTheme].filterCutoff;
+    musicFilter.frequency.value = initialHarmony.filterCutoff;
     musicFilter.Q.value = 0.7;
 
     const delay = ctx.createDelay(1.0);
@@ -256,15 +151,13 @@ export class StudioAudioEngine {
     delayWet.connect(musicBus);
     musicBus.connect(masterMix);
 
-    // SFX Bus
     const sfxBus = ctx.createGain();
     sfxBus.connect(masterMix);
 
-    // Custom BGM Bus
     const customBgmBus = ctx.createGain();
     customBgmBus.connect(masterMix);
 
-    // Continuous Ambient Pink Noise Bed (shaped dynamically per theme)
+    // Continuous Ambient Pink Noise Bed (shaped dynamically per theme plugin)
     this.pinkNoiseBuffer = this.createPinkNoiseBuffer(ctx);
     const ambSrc = ctx.createBufferSource();
     ambSrc.buffer = this.pinkNoiseBuffer;
@@ -293,20 +186,20 @@ export class StudioAudioEngine {
     ambSrc.start();
     windLfo.start();
 
-    // Dedicated Offshore Oil Rig low-passed subsea machinery + rotary drill + hydraulic pump oscillators
-    const rigSubFilter = ctx.createBiquadFilter();
-    rigSubFilter.type = 'lowpass';
-    rigSubFilter.frequency.value = 185;
-    rigSubFilter.Q.value = 1.1;
-    rigSubFilter.connect(sfxBus);
+    // Optional muffled machinery + rotary + hydraulic pump oscillators for educational/industrial plugins
+    const subFilter = ctx.createBiquadFilter();
+    subFilter.type = 'lowpass';
+    subFilter.frequency.value = 185;
+    subFilter.Q.value = 1.1;
+    subFilter.connect(sfxBus);
 
-    const rigDroneOsc = ctx.createOscillator();
-    rigDroneOsc.type = 'sine';
-    rigDroneOsc.frequency.value = 56;
-    const rigDroneGain = ctx.createGain();
-    rigDroneGain.gain.value = 0;
-    rigDroneOsc.connect(rigDroneGain);
-    rigDroneGain.connect(rigSubFilter);
+    const machineryDroneOsc = ctx.createOscillator();
+    machineryDroneOsc.type = 'sine';
+    machineryDroneOsc.frequency.value = 56;
+    const machineryDroneGain = ctx.createGain();
+    machineryDroneGain.gain.value = 0;
+    machineryDroneOsc.connect(machineryDroneGain);
+    machineryDroneGain.connect(subFilter);
 
     const drillOsc = ctx.createOscillator();
     drillOsc.type = 'sawtooth';
@@ -327,9 +220,9 @@ export class StudioAudioEngine {
     const pumpGain = ctx.createGain();
     pumpGain.gain.value = 0;
     pumpOsc.connect(pumpGain);
-    pumpGain.connect(rigSubFilter);
+    pumpGain.connect(subFilter);
 
-    rigDroneOsc.start();
+    machineryDroneOsc.start();
     drillOsc.start();
     pumpOsc.start();
 
@@ -345,8 +238,8 @@ export class StudioAudioEngine {
     this.ambientGain = ambGain;
     this.windLfo = windLfo;
     this.windLfoGain = windLfoGain;
-    this.rigDroneOsc = rigDroneOsc;
-    this.rigDroneGain = rigDroneGain;
+    this.machineryDroneOsc = machineryDroneOsc;
+    this.machineryDroneGain = machineryDroneGain;
     this.drillOsc = drillOsc;
     this.drillGain = drillGain;
     this.pumpOsc = pumpOsc;
@@ -366,7 +259,7 @@ export class StudioAudioEngine {
       try {
         await ctx.resume();
       } catch {
-        // Autoplay restriction until direct user gesture; ignored silently
+        // Autoplay restriction until direct user gesture
       }
     }
     this.applyAllGains();
@@ -389,14 +282,19 @@ export class StudioAudioEngine {
     this.config = { ...audioConfig };
     this.isPaused = isPaused;
 
+    if (themeChanged) {
+      this.continuousAudio = { drillLevel: 0, pumpLevel: 0 };
+    }
+
     if (!this.ctx) return;
 
     if (themeChanged) {
       this.musicStep = 0;
       this.configureAmbientBedForTheme(theme);
       if (this.musicFilter) {
+        const harmony = getThemePlugin(theme).audio.harmony;
         this.musicFilter.frequency.setTargetAtTime(
-          THEME_HARMONIES[theme].filterCutoff,
+          harmony.filterCutoff,
           this.ctx.currentTime,
           0.25
         );
@@ -415,7 +313,7 @@ export class StudioAudioEngine {
 
     this.previewGain.gain.setTargetAtTime(this.config.isMuted ? 0 : 1, now, 0.04);
 
-    // Built-in music automatically yields when a custom BGM is uploaded so they never clash!
+    // Built-in music yields cleanly whenever a custom BGM is loaded
     const musicTarget =
       activeFactor * (this.config.musicEnabled && !hasCustomBgm ? this.config.musicVolume : 0);
     this.musicBus.gain.setTargetAtTime(musicTarget, now, 0.08);
@@ -426,21 +324,25 @@ export class StudioAudioEngine {
     const customTarget = activeFactor * (hasCustomBgm ? this.config.customBgmVolume : 0);
     this.customBgmBus.gain.setTargetAtTime(customTarget, now, 0.08);
 
-    // Silence or engage Offshore Oil Rig subsea hum/drill/pump cleanly
-    const isRig = this.currentTheme === 'offshore-oil-rig' && !this.isPaused;
-    if (this.rigDroneGain) {
-      this.rigDroneGain.gain.setTargetAtTime(isRig ? 0.14 : 0, now, 0.18);
+    // Engage or silence optional machinery drone/drill/pump based strictly on active plugin metadata
+    const plugin = getThemePlugin(this.currentTheme);
+    const machineryActive = Boolean(plugin.audio.enableMachineryDrone) && !this.isPaused;
+    const drillLevel = this.continuousAudio.drillLevel ?? 0;
+    const pumpLevel = this.continuousAudio.pumpLevel ?? 0;
+
+    if (this.machineryDroneGain) {
+      this.machineryDroneGain.gain.setTargetAtTime(machineryActive ? 0.14 : 0, now, 0.18);
     }
     if (this.drillGain) {
       this.drillGain.gain.setTargetAtTime(
-        isRig ? this.oilRigDrillLevel * 0.14 : 0,
+        machineryActive ? drillLevel * 0.14 : 0,
         now,
         0.09
       );
     }
     if (this.pumpGain) {
       this.pumpGain.gain.setTargetAtTime(
-        isRig ? this.oilRigPumpLevel * 0.17 : 0,
+        machineryActive ? pumpLevel * 0.17 : 0,
         now,
         0.11
       );
@@ -452,59 +354,13 @@ export class StudioAudioEngine {
       return;
     }
     const now = this.ctx.currentTime;
-    switch (theme) {
-      case 'winter-ice':
-        this.ambientFilter.type = 'bandpass';
-        this.ambientFilter.frequency.setTargetAtTime(420, now, 0.3);
-        this.ambientFilter.Q.setTargetAtTime(1.4, now, 0.3);
-        this.windLfo.frequency.setTargetAtTime(0.14, now, 0.3);
-        this.windLfoGain.gain.setTargetAtTime(140, now, 0.3);
-        this.ambientGain.gain.setTargetAtTime(0.24, now, 0.3);
-        break;
-      case 'rainy-street':
-        this.ambientFilter.type = 'lowpass';
-        this.ambientFilter.frequency.setTargetAtTime(1450, now, 0.3);
-        this.ambientFilter.Q.setTargetAtTime(0.5, now, 0.3);
-        this.windLfo.frequency.setTargetAtTime(0.08, now, 0.3);
-        this.windLfoGain.gain.setTargetAtTime(120, now, 0.3);
-        this.ambientGain.gain.setTargetAtTime(0.38, now, 0.3);
-        break;
-      case 'sunset-campfire':
-        // Warm low fire rumble underneath procedural crackles
-        this.ambientFilter.type = 'lowpass';
-        this.ambientFilter.frequency.setTargetAtTime(170, now, 0.3);
-        this.ambientFilter.Q.setTargetAtTime(0.8, now, 0.3);
-        this.windLfo.frequency.setTargetAtTime(0.35, now, 0.3);
-        this.windLfoGain.gain.setTargetAtTime(35, now, 0.3);
-        this.ambientGain.gain.setTargetAtTime(0.42, now, 0.3);
-        break;
-      case 'cozy-night':
-        this.ambientFilter.type = 'lowpass';
-        this.ambientFilter.frequency.setTargetAtTime(300, now, 0.3);
-        this.ambientFilter.Q.setTargetAtTime(0.7, now, 0.3);
-        this.windLfo.frequency.setTargetAtTime(0.1, now, 0.3);
-        this.windLfoGain.gain.setTargetAtTime(45, now, 0.3);
-        this.ambientGain.gain.setTargetAtTime(0.14, now, 0.3);
-        break;
-      case 'lumberjack-forest':
-        // Gentle golden pine breeze
-        this.ambientFilter.type = 'bandpass';
-        this.ambientFilter.frequency.setTargetAtTime(520, now, 0.3);
-        this.ambientFilter.Q.setTargetAtTime(0.95, now, 0.3);
-        this.windLfo.frequency.setTargetAtTime(0.18, now, 0.3);
-        this.windLfoGain.gain.setTargetAtTime(130, now, 0.3);
-        this.ambientGain.gain.setTargetAtTime(0.22, now, 0.3);
-        break;
-      case 'offshore-oil-rig':
-        // Soft ocean swell + muffled underwater low-pass rumble
-        this.ambientFilter.type = 'lowpass';
-        this.ambientFilter.frequency.setTargetAtTime(240, now, 0.3);
-        this.ambientFilter.Q.setTargetAtTime(0.9, now, 0.3);
-        this.windLfo.frequency.setTargetAtTime(0.12, now, 0.3);
-        this.windLfoGain.gain.setTargetAtTime(95, now, 0.3);
-        this.ambientGain.gain.setTargetAtTime(0.44, now, 0.3);
-        break;
-    }
+    const bed = getThemePlugin(theme).audio.ambientBed;
+    this.ambientFilter.type = bed.filterType;
+    this.ambientFilter.frequency.setTargetAtTime(bed.frequency, now, 0.3);
+    this.ambientFilter.Q.setTargetAtTime(bed.q, now, 0.3);
+    this.windLfo.frequency.setTargetAtTime(bed.lfoFrequency, now, 0.3);
+    this.windLfoGain.gain.setTargetAtTime(bed.lfoGain, now, 0.3);
+    this.ambientGain.gain.setTargetAtTime(bed.gain, now, 0.3);
   }
 
   private startSchedulers(): void {
@@ -532,7 +388,7 @@ export class StudioAudioEngine {
       return;
     }
 
-    const harmony = THEME_HARMONIES[this.currentTheme];
+    const harmony = getThemePlugin(this.currentTheme).audio.harmony;
     const now = this.ctx.currentTime + 0.04;
     const step = this.musicStep++;
     const chordIdx = Math.floor(step / 4) % harmony.chords.length;
@@ -552,30 +408,19 @@ export class StudioAudioEngine {
       }
     }
 
-    // Trigger cozy pentatonic pluck / bell / Rhodes accent / maritime pulse on selected beats
-    const shouldPluck =
-      this.currentTheme === 'offshore-oil-rig'
-        ? true
-        : this.currentTheme === 'lumberjack-forest' || this.currentTheme === 'sunset-campfire'
-          ? beatInBar !== 3 || Math.random() > 0.35
-          : beatInBar === 0 || beatInBar === 2 || (beatInBar === 3 && Math.random() > 0.45);
-
-    if (shouldPluck) {
+    // Delegate melody rhythm & note selection to the active theme plugin
+    if (harmony.shouldPluck(beatInBar, chordIdx, step)) {
       const scale = harmony.melodyScale;
-      const noteIdx =
-        this.currentTheme === 'offshore-oil-rig'
-          ? (beatInBar === 0 ? 0 : (chordIdx + beatInBar) % scale.length)
-          : (step * 3 + chordIdx * 2 + (Math.random() > 0.6 ? 1 : 0)) % scale.length;
+      const noteIdx = harmony.selectMelodyIndex(beatInBar, chordIdx, step, scale.length);
       const freq = midiToFreq(scale[noteIdx]);
-      const dur =
-        this.currentTheme === 'winter-ice'
-          ? 1.5
-          : this.currentTheme === 'rainy-street'
-            ? 1.25
-            : this.currentTheme === 'offshore-oil-rig'
-              ? 0.68
-              : 0.95;
-      this.playCozyPluck(freq, now + 0.02, dur, harmony.pluckType, harmony.pluckGain);
+      this.playCozyPluck(
+        freq,
+        now + 0.02,
+        harmony.pluckDuration,
+        harmony.pluckType,
+        harmony.pluckGain,
+        harmony.harmonicGain ?? 0.12
+      );
     }
   }
 
@@ -615,7 +460,8 @@ export class StudioAudioEngine {
     startTime: number,
     duration: number,
     type: OscillatorType,
-    peakGain: number
+    peakGain: number,
+    harmonicGain: number
   ): void {
     if (!this.ctx || !this.musicFilter) return;
     const osc = this.ctx.createOscillator();
@@ -627,7 +473,7 @@ export class StudioAudioEngine {
     osc.frequency.setValueAtTime(freq, startTime);
     harm.type = 'sine';
     harm.frequency.setValueAtTime(freq * 2, startTime);
-    harmGain.gain.value = this.currentTheme === 'winter-ice' ? 0.22 : 0.12;
+    harmGain.gain.value = harmonicGain;
 
     gain.gain.setValueAtTime(0.0001, startTime);
     gain.gain.linearRampToValueAtTime(peakGain, startTime + 0.025);
@@ -644,6 +490,19 @@ export class StudioAudioEngine {
     harm.stop(startTime + duration + 0.05);
   }
 
+  private createSfxContext(now: number): ThemeSfxTickContext | null {
+    if (!this.ctx || !this.sfxBus) return null;
+    return {
+      ctx: this.ctx,
+      sfxBus: this.sfxBus,
+      now,
+      winterScene: this.currentWinterScene,
+      continuous: this.continuousAudio,
+      playFilteredBurst: (startTime, duration, filterType, freq, q, peakGain) =>
+        this.playFilteredBurst(startTime, duration, filterType, freq, q, peakGain),
+    };
+  }
+
   private tickAmbientSfxDetails(): void {
     if (
       !this.ctx ||
@@ -656,144 +515,9 @@ export class StudioAudioEngine {
       return;
     }
 
-    const now = this.ctx.currentTime + 0.02;
-
-    if (this.currentTheme === 'winter-ice') {
-      // Subtle soft ice-skate blade glide swoosh when skaters carve across ice
-      if (this.currentWinterScene === 'skating' && Math.random() < 0.34) {
-        this.playFilteredBurst(now, 0.26, 'bandpass', 2100 + Math.random() * 600, 3.2, 0.09);
-      }
-    } else if (this.currentTheme === 'rainy-street') {
-      // Delicate water droplets falling into puddles
-      if (Math.random() < 0.42) {
-        const osc = this.ctx.createOscillator();
-        const g = this.ctx.createGain();
-        const base = 780 + Math.random() * 520;
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(base, now);
-        osc.frequency.exponentialRampToValueAtTime(base * 1.55, now + 0.055);
-        g.gain.setValueAtTime(0.0001, now);
-        g.gain.linearRampToValueAtTime(0.032, now + 0.008);
-        g.gain.exponentialRampToValueAtTime(0.0001, now + 0.075);
-        osc.connect(g);
-        g.connect(this.sfxBus);
-        osc.start(now);
-        osc.stop(now + 0.08);
-      }
-    } else if (this.currentTheme === 'sunset-campfire') {
-      // Cozy random campfire wood crackles & ember pops!
-      if (Math.random() < 0.68) {
-        this.playFilteredBurst(
-          now + Math.random() * 0.14,
-          0.028 + Math.random() * 0.02,
-          'highpass',
-          2200 + Math.random() * 1400,
-          1.4,
-          0.12 + Math.random() * 0.09
-        );
-      }
-      if (Math.random() < 0.28) {
-        this.playFilteredBurst(
-          now + 0.18,
-          0.02,
-          'bandpass',
-          3400 + Math.random() * 900,
-          2.5,
-          0.11
-        );
-      }
-    } else if (this.currentTheme === 'cozy-night') {
-      // Gentle evening crickets
-      if (Math.random() < 0.26) {
-        for (let p = 0; p < 3; p++) {
-          const t = now + p * 0.055;
-          const osc = this.ctx.createOscillator();
-          const g = this.ctx.createGain();
-          osc.type = 'sine';
-          osc.frequency.setValueAtTime(3850 + Math.random() * 120, t);
-          g.gain.setValueAtTime(0.0001, t);
-          g.gain.linearRampToValueAtTime(0.014, t + 0.01);
-          g.gain.exponentialRampToValueAtTime(0.0001, t + 0.042);
-          osc.connect(g);
-          g.connect(this.sfxBus);
-          osc.start(t);
-          osc.stop(t + 0.048);
-        }
-      }
-      // Occasional delicate wind chime
-      if (Math.random() < 0.09) {
-        const chimeNotes = [1046.5, 1174.7, 1318.5, 1568.0, 1760.0];
-        const f = chimeNotes[Math.floor(Math.random() * chimeNotes.length)];
-        const osc = this.ctx.createOscillator();
-        const g = this.ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(f, now);
-        g.gain.setValueAtTime(0.0001, now);
-        g.gain.linearRampToValueAtTime(0.026, now + 0.015);
-        g.gain.exponentialRampToValueAtTime(0.0001, now + 1.4);
-        osc.connect(g);
-        g.connect(this.sfxBus);
-        osc.start(now);
-        osc.stop(now + 1.45);
-      }
-    } else if (this.currentTheme === 'lumberjack-forest') {
-      // Occasional gentle distant woodland bird chirp
-      if (Math.random() < 0.14) {
-        const osc = this.ctx.createOscillator();
-        const g = this.ctx.createGain();
-        const startF = 1650 + Math.random() * 350;
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(startF, now);
-        osc.frequency.exponentialRampToValueAtTime(startF * 1.32, now + 0.065);
-        osc.frequency.exponentialRampToValueAtTime(startF * 1.08, now + 0.14);
-        g.gain.setValueAtTime(0.0001, now);
-        g.gain.linearRampToValueAtTime(0.022, now + 0.02);
-        g.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
-        osc.connect(g);
-        g.connect(this.sfxBus);
-        osc.start(now);
-        osc.stop(now + 0.17);
-      }
-    } else if (this.currentTheme === 'offshore-oil-rig') {
-      // Phase 1-2: rhythmic mechanical rock-grinding rotary drill pulse texture
-      if (this.oilRigDrillLevel > 0.15) {
-        this.playFilteredBurst(
-          now,
-          0.14,
-          'bandpass',
-          240 + Math.random() * 90,
-          2.1,
-          0.11 * this.oilRigDrillLevel
-        );
-      }
-      // Phase 3: smooth rhythmic hydraulic oil pump chug-whoosh
-      if (this.oilRigPumpLevel > 0.15) {
-        this.playFilteredBurst(
-          now,
-          0.22,
-          'lowpass',
-          320 + Math.random() * 60,
-          1.4,
-          0.14 * this.oilRigPumpLevel
-        );
-      }
-      // Subtle underwater rising air bubble blips
-      if (Math.random() < 0.25) {
-        const osc = this.ctx.createOscillator();
-        const g = this.ctx.createGain();
-        const base = 320 + Math.random() * 240;
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(base, now);
-        osc.frequency.exponentialRampToValueAtTime(base * 1.6, now + 0.06);
-        g.gain.setValueAtTime(0.0001, now);
-        g.gain.linearRampToValueAtTime(0.024, now + 0.01);
-        g.gain.exponentialRampToValueAtTime(0.0001, now + 0.075);
-        osc.connect(g);
-        g.connect(this.sfxBus);
-        osc.start(now);
-        osc.stop(now + 0.08);
-      }
-    }
+    const sfxCtx = this.createSfxContext(this.ctx.currentTime + 0.02);
+    if (!sfxCtx) return;
+    getThemePlugin(this.currentTheme).audio.tickAmbientSfx?.(sfxCtx);
   }
 
   private playFilteredBurst(
@@ -826,11 +550,9 @@ export class StudioAudioEngine {
   }
 
   /**
-   * Frame-accurate synchronized Lumberjack SFX:
-   * - 'axe_hit': crisp woody "duk/tak" right as blade strikes pine trunk
-   * - 'tree_fall': heavy cushioned "brrrk/thud" right as pine hits the forest floor
+   * Dispatches any frame-accurate one-shot SFX trigger directly to the active theme plugin.
    */
-  public triggerLumberjackEvent(event: LumberjackAudioTrigger): void {
+  public triggerThemeEvent(event: ThemeAudioEvent): void {
     if (
       !this.ctx ||
       this.ctx.state !== 'running' ||
@@ -840,127 +562,40 @@ export class StudioAudioEngine {
     ) {
       return;
     }
-
-    const now = this.ctx.currentTime + 0.005;
-    const amp = Math.max(0.4, Math.min(1.2, event.intensity));
-
-    if (event.kind === 'axe_hit') {
-      // 1. Punchy woody body knock ("duk")
-      const osc = this.ctx.createOscillator();
-      const g = this.ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(220 + Math.random() * 25, now);
-      osc.frequency.exponentialRampToValueAtTime(84, now + 0.09);
-      g.gain.setValueAtTime(0.0001, now);
-      g.gain.linearRampToValueAtTime(0.36 * amp, now + 0.005);
-      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.11);
-      osc.connect(g);
-      g.connect(this.sfxBus);
-      osc.start(now);
-      osc.stop(now + 0.12);
-
-      // 2. Crisp resonant wood-chip bite ("tak")
-      this.playFilteredBurst(now, 0.055, 'bandpass', 760 + Math.random() * 140, 2.6, 0.34 * amp);
-      this.playFilteredBurst(now + 0.012, 0.04, 'bandpass', 1650, 1.8, 0.16 * amp);
-      return;
-    }
-
-    if (event.kind === 'tree_fall') {
-      // 1. Timber crackle/whoosh ("brrrk")
-      this.playFilteredBurst(now, 0.28, 'bandpass', 480, 1.1, 0.32 * amp);
-      this.playFilteredBurst(now + 0.03, 0.36, 'lowpass', 780, 0.7, 0.28 * amp);
-
-      // 2. Deep cushioned forest floor impact ("thud")
-      const sub = this.ctx.createOscillator();
-      const subGain = this.ctx.createGain();
-      sub.type = 'sine';
-      sub.frequency.setValueAtTime(118, now + 0.01);
-      sub.frequency.exponentialRampToValueAtTime(36, now + 0.34);
-      subGain.gain.setValueAtTime(0.0001, now);
-      subGain.gain.linearRampToValueAtTime(0.48 * amp, now + 0.015);
-      subGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.42);
-      sub.connect(subGain);
-      subGain.connect(this.sfxBus);
-      sub.start(now);
-      sub.stop(now + 0.45);
-    }
+    const sfxCtx = this.createSfxContext(this.ctx.currentTime + 0.005);
+    if (!sfxCtx) return;
+    getThemePlugin(this.currentTheme).audio.handleAudioEvent?.(event, sfxCtx);
   }
 
   /**
-   * Smoothly updates continuous subsea mechanical drill & hydraulic pump SFX levels
-   * directly from the Offshore Oil Rig state machine.
+   * Smoothly updates continuous machinery/drill/pump modulation levels from the active theme plugin.
    */
-  public updateOilRigContinuousAudio(state: OilRigContinuousAudio): void {
-    this.oilRigDrillLevel = state.drillLevel;
-    this.oilRigPumpLevel = state.pumpLevel;
-    if (!this.ctx || this.currentTheme !== 'offshore-oil-rig') return;
+  public updateContinuousAudio(patch: ThemeContinuousAudioPatch): void {
+    this.continuousAudio = {
+      ...this.continuousAudio,
+      ...patch,
+    };
+    const plugin = getThemePlugin(this.currentTheme);
+    if (!this.ctx || !plugin.audio.enableMachineryDrone) return;
 
     const now = this.ctx.currentTime;
     const active = !this.isPaused && this.config.sfxEnabled;
+    const drillLevel = this.continuousAudio.drillLevel ?? 0;
+    const pumpLevel = this.continuousAudio.pumpLevel ?? 0;
+
     if (this.drillGain) {
       this.drillGain.gain.setTargetAtTime(
-        active ? state.drillLevel * 0.14 : 0,
+        active ? drillLevel * 0.14 : 0,
         now,
         0.08
       );
     }
     if (this.pumpGain) {
       this.pumpGain.gain.setTargetAtTime(
-        active ? state.pumpLevel * 0.17 : 0,
+        active ? pumpLevel * 0.17 : 0,
         now,
         0.1
       );
-    }
-  }
-
-  /**
-   * Frame-accurate Offshore Oil Rig Phase 2 breakthrough SFX:
-   * deep muffled subsea pressure thump + cascading gas bubble eruption.
-   */
-  public triggerOilRigEvent(event: OilRigAudioTrigger): void {
-    if (
-      !this.ctx ||
-      this.ctx.state !== 'running' ||
-      !this.sfxBus ||
-      !this.config.sfxEnabled ||
-      this.isPaused
-    ) {
-      return;
-    }
-    if (event.kind === 'reservoir_breach') {
-      const now = this.ctx.currentTime + 0.005;
-      // 1. Deep muffled underwater bedrock breakthrough thump
-      const sub = this.ctx.createOscillator();
-      const g = this.ctx.createGain();
-      sub.type = 'sine';
-      sub.frequency.setValueAtTime(98, now);
-      sub.frequency.exponentialRampToValueAtTime(32, now + 0.42);
-      g.gain.setValueAtTime(0.0001, now);
-      g.gain.linearRampToValueAtTime(0.42 * event.intensity, now + 0.02);
-      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.48);
-      sub.connect(g);
-      g.connect(this.sfxBus);
-      sub.start(now);
-      sub.stop(now + 0.5);
-
-      // 2. Pressurized underwater gas bubble rush
-      this.playFilteredBurst(now + 0.04, 0.52, 'bandpass', 420, 1.3, 0.24);
-      for (let b = 0; b < 5; b++) {
-        const t = now + 0.06 + b * 0.075;
-        const osc = this.ctx.createOscillator();
-        const bg = this.ctx.createGain();
-        const f0 = 260 + b * 65 + Math.random() * 60;
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(f0, t);
-        osc.frequency.exponentialRampToValueAtTime(f0 * 1.7, t + 0.065);
-        bg.gain.setValueAtTime(0.0001, t);
-        bg.gain.linearRampToValueAtTime(0.045, t + 0.01);
-        bg.gain.exponentialRampToValueAtTime(0.0001, t + 0.075);
-        osc.connect(bg);
-        bg.connect(this.sfxBus);
-        osc.start(t);
-        osc.stop(t + 0.08);
-      }
     }
   }
 
@@ -1017,7 +652,7 @@ export class StudioAudioEngine {
     try {
       this.ambientNoiseSource?.stop();
       this.windLfo?.stop();
-      this.rigDroneOsc?.stop();
+      this.machineryDroneOsc?.stop();
       this.drillOsc?.stop();
       this.pumpOsc?.stop();
       void this.ctx?.close();

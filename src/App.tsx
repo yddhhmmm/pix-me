@@ -2,8 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ControlDeck } from './components/ControlDeck';
 import { DioramaStage, type StageActions } from './components/DioramaStage';
 import { StudioAudioEngine } from './diorama/audioEngine';
-import type { OilRigContinuousAudio } from './diorama/oilRig';
-import type { DioramaAudioTrigger } from './diorama/renderer';
 import {
   detectSupportedVideoFormat,
   startCanvasRecording,
@@ -12,28 +10,33 @@ import {
 } from './diorama/recorder';
 import {
   AUTO_CYCLE_SECONDS,
-  THEME_PRESETS,
   type ActiveScene,
   type AudioConfig,
   type DioramaConfig,
+  type OilRigCameraMode,
   type ThemeId,
 } from './diorama/types';
+import { getThemePlugin } from './themes/registry';
+import type {
+  ThemeAudioEvent,
+  ThemeContinuousAudioPatch,
+} from './themes/types';
 
 function createInitialConfig(theme: ThemeId = 'winter-ice'): DioramaConfig {
-  const preset = THEME_PRESETS[theme];
+  const plugin = getThemePlugin(theme);
   return {
     theme,
     aspectRatio: '9:16',
     sceneMode: 'auto',
-    oilRigCameraMode: 'full-cycle',
+    oilRigCameraMode: (plugin.defaultCameraMode as OilRigCameraMode) ?? 'full-cycle',
     speed: 1.0,
     kiteCharacterCount: 2,
     skatingCharacterCount: 4,
-    themeCharacterCount: preset.defaultCharacterCount,
+    themeCharacterCount: plugin.defaultCharacterCount,
     pixelScale: 4, // Hi-Bit default 4px (270x480 on 9:16, 270x270 on 1:1)
-    weather: preset.defaultWeather,
-    palette: { ...preset.defaultPalette },
-    frostedText: preset.defaultFrostedText,
+    weather: plugin.defaultWeather,
+    palette: { ...plugin.defaultPalette },
+    frostedText: plugin.defaultFrostedText,
     frostedTextOpacity: 0.34,
     exportDuration: 15,
     seamlessLoop: true,
@@ -86,7 +89,6 @@ export default function App() {
     const engine = new StudioAudioEngine();
     audioEngineRef.current = engine;
 
-    // Auto-unlock AudioContext smoothly on first pointer/keyboard interaction for Preview sound
     const unlockAudio = () => {
       void engine.resume();
     };
@@ -105,7 +107,7 @@ export default function App() {
     };
   }, []);
 
-  // Sync visual theme, winter sub-scene, pause state, and audio settings into Web Audio engine
+  // Sync visual theme, sub-scene, pause state, and audio settings into Web Audio engine
   useEffect(() => {
     audioEngineRef.current?.updateState(
       config.theme,
@@ -132,17 +134,16 @@ export default function App() {
 
   const handleSelectTheme = useCallback((theme: ThemeId) => {
     void audioEngineRef.current?.resume();
-    const preset = THEME_PRESETS[theme];
+    const plugin = getThemePlugin(theme);
     setConfig((prev) => ({
       ...prev,
       theme,
-      weather: preset.defaultWeather,
-      palette: { ...preset.defaultPalette },
-      themeCharacterCount: preset.defaultCharacterCount,
-      frostedText:
-        theme === 'winter-ice'
-          ? prev.frostedText || preset.defaultFrostedText
-          : '',
+      weather: plugin.defaultWeather,
+      palette: { ...plugin.defaultPalette },
+      themeCharacterCount: plugin.defaultCharacterCount,
+      frostedText: plugin.preservesFrostedTextOnSelect
+        ? prev.frostedText || plugin.defaultFrostedText
+        : plugin.defaultFrostedText,
     }));
   }, []);
 
@@ -189,16 +190,12 @@ export default function App() {
     []
   );
 
-  const handleAudioTrigger = useCallback((event: DioramaAudioTrigger) => {
-    if (event.kind === 'reservoir_breach') {
-      audioEngineRef.current?.triggerOilRigEvent(event);
-    } else {
-      audioEngineRef.current?.triggerLumberjackEvent(event);
-    }
+  const handleAudioTrigger = useCallback((event: ThemeAudioEvent) => {
+    audioEngineRef.current?.triggerThemeEvent(event);
   }, []);
 
-  const handleOilRigAudioState = useCallback((state: OilRigContinuousAudio) => {
-    audioEngineRef.current?.updateOilRigContinuousAudio(state);
+  const handleContinuousAudio = useCallback((patch: ThemeContinuousAudioPatch) => {
+    audioEngineRef.current?.updateContinuousAudio(patch);
   }, []);
 
   const handleToggleRecording = useCallback(async () => {
@@ -210,16 +207,15 @@ export default function App() {
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    // Automatically resume Web Audio API AudioContext and grab combined audio MediaStream
     const engine = audioEngineRef.current;
     if (engine) {
       await engine.resume();
     }
     const audioStream = engine?.getRecordingAudioStream() ?? null;
 
-    // Ensure animation is playing; if Seamless Loop or story theme is active, align t=0 cleanly!
-    const isStoryTheme =
-      config.theme === 'lumberjack-forest' || config.theme === 'offshore-oil-rig';
+    // Ensure animation is playing; if Seamless Loop or story plugin is active, align t=0 cleanly
+    const activePlugin = getThemePlugin(config.theme);
+    const isStoryTheme = Boolean(activePlugin.isStoryLoop);
     setConfig((prev) => ({
       ...prev,
       isPaused: false,
@@ -293,7 +289,7 @@ export default function App() {
         onToggleMute={handleToggleMute}
         onTransitionStatus={handleTransitionStatus}
         onAudioTrigger={handleAudioTrigger}
-        onOilRigAudioState={handleOilRigAudioState}
+        onContinuousAudio={handleContinuousAudio}
       />
 
       <ControlDeck

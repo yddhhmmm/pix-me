@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   Check,
   Copy,
@@ -7,6 +7,7 @@ import {
   Pause,
   Play,
   RotateCcw,
+  Search,
   Square,
   Upload,
   Video,
@@ -16,9 +17,6 @@ import type { RecordingResult } from '../diorama/recorder';
 import { getPixelGridDimensions } from '../diorama/simulation';
 import {
   EXPORT_DURATIONS,
-  OIL_RIG_CAMERA_OPTIONS,
-  THEME_LIST,
-  THEME_PRESETS,
   type ActiveScene,
   type AspectRatio,
   type AudioConfig,
@@ -30,6 +28,12 @@ import {
   type ThemeId,
   type WeatherMode,
 } from '../diorama/types';
+import {
+  filterThemes,
+  getThemePlugin,
+  THEME_CATEGORY_FILTERS,
+  type ThemeCategoryFilter,
+} from '../themes/registry';
 
 interface ControlDeckProps {
   config: DioramaConfig;
@@ -89,32 +93,49 @@ export function ControlDeck({
   onResetDefaults,
 }: ControlDeckProps) {
   const [promptCopied, setPromptCopied] = useState(false);
+  const [categoryFilter, setCategoryFilter] =
+    useState<ThemeCategoryFilter>('Semua');
+  const [searchQuery, setSearchQuery] = useState('');
   const bgmInputRef = useRef<HTMLInputElement | null>(null);
 
   const grid = getPixelGridDimensions(config.pixelScale, config.aspectRatio);
-  const activePreset = THEME_PRESETS[config.theme];
-  const isWinter = config.theme === 'winter-ice';
-  const isLumberjack = config.theme === 'lumberjack-forest';
-  const isOilRig = config.theme === 'offshore-oil-rig';
+  const activePlugin = getThemePlugin(config.theme);
+  const supportsWinterSubScenes = Boolean(activePlugin.supportsWinterSubScenes);
+  const isFixedStoryCharacter = Boolean(activePlugin.fixedStoryCharacterLabel);
+  const cameraModes = activePlugin.cameraModes;
   const hasCustomBgm = Boolean(audioConfig.customBgmName);
 
+  const filteredThemes = useMemo(
+    () => filterThemes(categoryFilter, searchQuery),
+    [categoryFilter, searchQuery]
+  );
+  const activeInFiltered = filteredThemes.some((t) => t.id === config.theme);
+
   const showingWinterKite =
-    isWinter &&
+    supportsWinterSubScenes &&
     (config.sceneMode === 'kite' ||
       (config.sceneMode === 'auto' && activeScene === 'kite'));
 
-  const charCountValue = isWinter
+  const charCountValue = supportsWinterSubScenes
     ? showingWinterKite
       ? config.kiteCharacterCount
       : config.skatingCharacterCount
     : config.themeCharacterCount;
 
-  const charMin = isWinter ? (showingWinterKite ? 1 : 2) : activePreset.minCharacters;
-  const charMax = isWinter ? (showingWinterKite ? 6 : 8) : activePreset.maxCharacters;
-  const charStep = isWinter && !showingWinterKite ? 2 : 1;
+  const charMin = supportsWinterSubScenes
+    ? showingWinterKite
+      ? 1
+      : 2
+    : activePlugin.minCharacters;
+  const charMax = supportsWinterSubScenes
+    ? showingWinterKite
+      ? 6
+      : 8
+    : activePlugin.maxCharacters;
+  const charStep = supportsWinterSubScenes && !showingWinterKite ? 2 : 1;
 
   const handleCharacterCountChange = (val: number) => {
-    if (isWinter) {
+    if (supportsWinterSubScenes) {
       if (showingWinterKite) {
         onUpdateConfig({ kiteCharacterCount: val });
       } else {
@@ -126,7 +147,7 @@ export function ControlDeck({
   };
 
   const handleCopyPrompt = async () => {
-    const prompt = activePreset.bgmPrompt;
+    const prompt = activePlugin.bgmPrompt;
     let copied = false;
     try {
       if (navigator.clipboard?.writeText) {
@@ -194,10 +215,10 @@ export function ControlDeck({
       </header>
 
       <div className="flex flex-1 flex-col divide-y divide-[#1E2833] lg:overflow-y-auto">
-        {/* 1. Theme Preset Dropdown + Winter Ice Sub-Scene + Aspect Ratio */}
+        {/* 1. Theme Category Filter, Quick Search, Theme Dropdown + Dynamic Sub-Controls */}
         <div className="space-y-3 px-5 py-3.5">
-          <div>
-            <div className="mb-1.5 flex items-center justify-between gap-2">
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
               <label
                 htmlFor="theme-select"
                 className="text-sm font-semibold text-[#E6EEF5]"
@@ -205,30 +226,99 @@ export function ControlDeck({
                 Pilih Tema
               </label>
               <span className="text-xs text-[#8FA3B8] truncate">
-                {activePreset.subtitle}
+                {activePlugin.subtitle}
               </span>
             </div>
+
+            {/* Quick Category Filter ("Semua", "Ambient", "Edukasi") + Compact Search */}
+            <div className="flex items-center gap-1.5">
+              <div
+                role="group"
+                aria-label="Filter kategori tema"
+                className="grid shrink-0 grid-cols-3 gap-0.5 rounded-lg border border-[#1D2733] bg-[#0B0F14] p-0.5"
+              >
+                {THEME_CATEGORY_FILTERS.map((cat) => {
+                  const selected = categoryFilter === cat;
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => setCategoryFilter(cat)}
+                      className={`h-7 rounded-md px-2 text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-[#56B4E9] whitespace-nowrap ${
+                        selected
+                          ? 'bg-[#1D3549] text-[#F1F8FD]'
+                          : 'text-[#8FA3B8] hover:text-[#DCE8F2]'
+                      }`}
+                    >
+                      {cat}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="relative min-w-0 flex-1">
+                <Search
+                  className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#6F849A]"
+                  aria-hidden="true"
+                />
+                <input
+                  id="theme-search-input"
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Cari tema..."
+                  aria-label="Cari tema"
+                  className="h-8 w-full rounded-lg border border-[#24303D] bg-[#0C1016] pl-8 pr-7 text-xs text-[#E6EEF5] placeholder:text-[#63788D] focus:border-[#56B4E9] focus:outline-none"
+                />
+                {searchQuery.length > 0 && (
+                  <button
+                    type="button"
+                    aria-label="Hapus pencarian tema"
+                    onClick={() => setSearchQuery('')}
+                    className="absolute right-1.5 top-1/2 inline-flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded text-[#8FA3B8] hover:text-white focus-visible:outline-2 focus-visible:outline-[#56B4E9]"
+                  >
+                    <X className="h-3 w-3" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            </div>
+
             <select
               id="theme-select"
-              value={config.theme}
+              value={activeInFiltered ? config.theme : ''}
               disabled={isRecording}
-              onChange={(e) => onSelectTheme(e.target.value as ThemeId)}
+              onChange={(e) => {
+                if (e.target.value) {
+                  onSelectTheme(e.target.value as ThemeId);
+                }
+              }}
               className="h-9 w-full rounded-lg border border-[#24303D] bg-[#0C1016] px-3 text-sm font-medium text-[#E6EEF5] focus:border-[#56B4E9] focus:outline-none disabled:opacity-50"
             >
-              {THEME_LIST.map((preset) => (
-                <option key={preset.id} value={preset.id}>
-                  {preset.label} — {preset.subtitle}
+              {filteredThemes.length === 0 && (
+                <option value="" disabled>
+                  Tidak ada tema yang cocok
+                </option>
+              )}
+              {!activeInFiltered && filteredThemes.length > 0 && (
+                <option value="" disabled>
+                  — Pilih dari {filteredThemes.length} tema cocok —
+                </option>
+              )}
+              {filteredThemes.map((plugin) => (
+                <option key={plugin.id} value={plugin.id}>
+                  [{plugin.category}] {plugin.label} — {plugin.subtitle}
                 </option>
               ))}
             </select>
           </div>
 
-          {/* Winter Ice preserves both Layangan & Ice Skating + Auto 8s transition */}
-          {isWinter && (
+          {/* Sub-Scene selector for themes supporting dual sub-scenes (e.g. Winter Ice) */}
+          {supportsWinterSubScenes && (
             <div>
               <div className="mb-1 flex items-center justify-between text-xs">
                 <span className="font-medium text-[#C5D5E4]">
-                  Adegan Winter Ice
+                  Adegan {activePlugin.label}
                 </span>
                 {config.sceneMode === 'auto' && (
                   <span className="font-mono-tabular text-[#8FA3B8]">
@@ -264,8 +354,8 @@ export function ControlDeck({
             </div>
           )}
 
-          {/* Dedicated Camera / Scene Mode selector strictly for Offshore Oil Rig */}
-          {isOilRig && (
+          {/* Dynamic Camera / Scene Mode selector rendered automatically for any plugin defining cameraModes */}
+          {cameraModes && cameraModes.length > 0 && (
             <div>
               <div className="mb-1 flex items-center justify-between gap-2 text-xs">
                 <label
@@ -275,7 +365,7 @@ export function ControlDeck({
                   Mode Kamera / Adegan
                 </label>
                 <span className="text-[#8FA3B8]">
-                  {config.oilRigCameraMode === 'full-cycle'
+                  {config.oilRigCameraMode === (activePlugin.defaultCameraMode ?? 'full-cycle')
                     ? '4 fase otomatis'
                     : 'Loop kontinu halus'}
                 </span>
@@ -291,7 +381,7 @@ export function ControlDeck({
                 }
                 className="h-9 w-full rounded-lg border border-[#24303D] bg-[#0C1016] px-3 text-xs font-medium text-[#E6EEF5] focus:border-[#56B4E9] focus:outline-none disabled:opacity-50"
               >
-                {OIL_RIG_CAMERA_OPTIONS.map((opt) => (
+                {cameraModes.map((opt) => (
                   <option key={opt.value} value={opt.value}>
                     {opt.label}
                   </option>
@@ -512,7 +602,7 @@ export function ControlDeck({
                   Karakter
                 </label>
                 <span className="font-mono-tabular text-[#56B4E9]">
-                  {isLumberjack ? '1 (Cerita)' : charCountValue}
+                  {activePlugin.fixedStoryCharacterLabel ?? charCountValue}
                 </span>
               </div>
               <input
@@ -521,7 +611,7 @@ export function ControlDeck({
                 min={charMin}
                 max={charMax}
                 step={charStep}
-                disabled={isLumberjack}
+                disabled={isFixedStoryCharacter}
                 value={charCountValue}
                 onChange={(e) =>
                   handleCharacterCountChange(parseInt(e.target.value, 10))
@@ -805,7 +895,7 @@ export function ControlDeck({
         </div>
       </div>
 
-      {/* 4. Pinned Export Footer: Always visible above the fold on desktop */}
+      {/* 5. Pinned Export Footer: Always visible above the fold on desktop */}
       <footer className="shrink-0 space-y-2.5 border-t border-[#1E2833] bg-[#0F141B] px-5 py-3.5">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-sm font-semibold text-[#E6EEF5]">

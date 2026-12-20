@@ -34,6 +34,43 @@ import {
   PIXEL_SCALES,
   THEME_LIST,
 } from './types';
+import {
+  filterThemes,
+  getThemePlugin,
+  THEME_CATEGORY_FILTERS,
+  THEME_PLUGINS,
+  THEME_REGISTRY,
+} from '../themes/registry';
+import {
+  detectSantaAudioEvents,
+  evaluateSantaCamera,
+  evaluateSantaState,
+  SANTA_CAMERA_OPTIONS,
+  SANTA_GIFT_DROP_POINTS,
+  SANTA_STOCKING_MAGIC_POINT,
+} from '../themes/santaDelivery';
+import {
+  computeParallaxLayerTransform,
+  detectPalmAudioEvents,
+  easeInOutCubic,
+  evaluatePalmSceneState,
+  evaluateVirtualCameraRig,
+  PALM_DIRECTOR_CUT_EGREK_T,
+  PALM_DIRECTOR_CUT_THUD_T,
+  PALM_EGREK_CUT_LOCAL_T,
+  PALM_OIL_CAMERA_OPTIONS,
+  PALM_TBS_IMPACT_LOCAL_T,
+  resolvePalmDirectorCut,
+} from '../themes/palmOilPlantation';
+import {
+  createHeliumParticles,
+  detectHeliumAudioEvents,
+  evaluateGeminiHeliumState,
+  evaluateHeliumElectrons,
+  HELIUM_FLOOR_PULSE_TRIGGER_POINTS,
+  HELIUM_SHIMMER_TRIGGER_POINTS,
+  sampleHeliumParticlePos,
+} from '../themes/geminiHelium';
 
 test('all Hi-Bit pixel scales (2-6px) divide both 9:16 (1080x1920) and 1:1 (1080x1080) cleanly', () => {
   for (const ratio of ['9:16', '1:1'] as const) {
@@ -358,4 +395,339 @@ test('Offshore Oil Rig camera modes 1-4 clamp cleanly inside canvas and loop sea
     assert.ok(s4Start.flareScale > 1.35 && s4Start.oilFlowRate > 0.75);
     assert.ok(Math.abs(s4Start.flareScale - s4End.flareScale) < 0.05);
   }
+});
+
+test('modular theme plugin registry exposes all 9 themes with valid categories, renderers, and audio specs', () => {
+  assert.deepEqual([...THEME_CATEGORY_FILTERS], ['Semua', 'Ambient', 'Edukasi']);
+  assert.equal(THEME_PLUGINS.length, 9);
+
+  for (const plugin of THEME_PLUGINS) {
+    assert.equal(THEME_REGISTRY[plugin.id], plugin);
+    assert.equal(getThemePlugin(plugin.id), plugin);
+    assert.ok(plugin.category === 'Ambient' || plugin.category === 'Edukasi');
+    assert.equal(typeof plugin.renderBackdrop, 'function');
+    assert.equal(typeof plugin.renderDynamic, 'function');
+    assert.ok(plugin.audio.harmony.chords.length === 4);
+    assert.ok(plugin.audio.harmony.melodyScale.length >= 5);
+    assert.ok(plugin.audio.ambientBed.frequency > 0);
+    assert.ok(plugin.bgmPrompt.length > 40);
+  }
+
+  // Offshore Oil Rig exposes 5 camera modes dynamically via its plugin definition
+  const rig = getThemePlugin('offshore-oil-rig');
+  assert.equal(rig.category, 'Edukasi');
+  assert.equal(rig.cameraModes?.length, 5);
+  assert.equal(rig.audio.enableMachineryDrone, true);
+  assert.equal(typeof rig.getCameraTransform, 'function');
+
+  // Santa Delivery registers under Ambient with 5 camera modes
+  const santa = getThemePlugin('santa-delivery' as never);
+  assert.equal(santa.id, 'santa-delivery');
+  assert.equal(santa.category, 'Ambient');
+  assert.equal(santa.cameraModes?.length, 5);
+  assert.equal(typeof santa.getCameraTransform, 'function');
+
+  // Palm Oil Plantation registers under Edukasi with 5 multi-angle camera modes
+  const palm = getThemePlugin('palm-oil-plantation' as never);
+  assert.equal(palm.id, 'palm-oil-plantation');
+  assert.equal(palm.label, 'Kelapa Sawit — Multi-Angle Edukasi');
+  assert.equal(palm.category, 'Edukasi');
+  assert.equal(palm.cameraModes?.length, 5);
+
+  // Gemini Helium Reveal registers under Edukasi as a single continuous scene (NO multi-camera dropdown!)
+  const helium = getThemePlugin('gemini-helium' as never);
+  assert.equal(helium.id, 'gemini-helium');
+  assert.equal(helium.label, 'Gemini Helium — Reveal');
+  assert.equal(helium.category, 'Edukasi');
+  assert.equal(helium.cameraModes, undefined);
+
+  // Winter Ice exposes dual sub-scenes dynamically
+  const winter = getThemePlugin('winter-ice');
+  assert.equal(winter.category, 'Ambient');
+  assert.equal(winter.supportsWinterSubScenes, true);
+});
+
+test('filterThemes filters accurately by category ("Semua", "Ambient", "Edukasi") and keyword query', () => {
+  assert.equal(filterThemes('Semua', '').length, 9);
+  assert.deepEqual(
+    filterThemes('Ambient', '').map((t) => t.id),
+    ['winter-ice', 'rainy-street', 'sunset-campfire', 'cozy-night', 'santa-delivery']
+  );
+  assert.deepEqual(
+    filterThemes('Edukasi', '').map((t) => t.id),
+    ['lumberjack-forest', 'offshore-oil-rig', 'palm-oil-plantation', 'gemini-helium']
+  );
+
+  // Keyword matching across Indonesian & English terms
+  assert.deepEqual(
+    filterThemes('Semua', 'minyak').map((t) => t.id),
+    ['offshore-oil-rig']
+  );
+  assert.deepEqual(
+    filterThemes('Edukasi', 'sawit').map((t) => t.id),
+    ['palm-oil-plantation']
+  );
+  assert.deepEqual(
+    filterThemes('Edukasi', 'helium').map((t) => t.id),
+    ['gemini-helium']
+  );
+  assert.deepEqual(
+    filterThemes('Ambient', 'natal').map((t) => t.id),
+    ['santa-delivery']
+  );
+  assert.deepEqual(
+    filterThemes('Semua', 'HUJAN').map((t) => t.id),
+    ['rainy-street']
+  );
+  assert.deepEqual(
+    filterThemes('Edukasi', 'penebang').map((t) => t.id),
+    ['lumberjack-forest']
+  );
+  assert.deepEqual(
+    filterThemes('Ambient', 'minyak').map((t) => t.id),
+    []
+  );
+  assert.deepEqual(filterThemes('Semua', 'tema-yang-tidak-ada'), []);
+});
+
+test('Santa Delivery 4-phase state machine, 5 camera modes, and magical audio triggers loop seamlessly', () => {
+  // Phase 1: Sleigh approach (0-25%)
+  const p1 = evaluateSantaState(0.12, 15, 'full-cycle');
+  assert.equal(p1.phase, 'sleigh_approach');
+  assert.equal(p1.sleighVisible, true);
+  assert.ok(p1.sleighBellLevel > 0.4);
+
+  // Phase 2: Chimney delivery (25-52%) — arm raised & gifts dropping
+  const p2 = evaluateSantaState(0.34, 15, 'full-cycle');
+  assert.equal(p2.phase, 'chimney_delivery');
+  assert.equal(p2.armRaised, true);
+  assert.equal(p2.giftDrops[0].active, true);
+  assert.equal(p2.neighborSparkle.active, true);
+
+  // Phase 3: Fireplace magic (52-78%) — stockings plump & gifts appear under tree
+  const p3 = evaluateSantaState(0.68, 15, 'full-cycle');
+  assert.equal(p3.phase, 'fireplace_magic');
+  assert.equal(p3.stockingFill, 1);
+  assert.ok(p3.giftPop >= 0.9);
+
+  // Phase 4: Fly away & seamless dissolve back to 0% state
+  const p4 = evaluateSantaState(0.94, 15, 'full-cycle');
+  assert.equal(p4.phase, 'fly_away');
+  assert.ok(p4.stockingFill < 0.7 && p4.stockingFill > 0.1);
+  const pStart = evaluateSantaState(0.0, 15, 'full-cycle');
+  const pEnd = evaluateSantaState(0.999, 15, 'full-cycle');
+  assert.equal(pStart.stockingFill, 0);
+  assert.equal(pEnd.stockingFill, 0);
+  assert.equal(pEnd.giftPop, 0);
+
+  // Audio events fire exact gift drops (2) and stocking magic (1) per loop
+  let drops = 0;
+  let magic = 0;
+  const steps = 400;
+  for (let i = 0; i < steps; i++) {
+    const evts = detectSantaAudioEvents(i / steps, (i + 1) / steps, 'full-cycle');
+    for (const evt of evts) {
+      if (evt.kind === 'gift_drop') drops++;
+      if (evt.kind === 'stocking_magic') magic++;
+    }
+  }
+  assert.equal(drops, SANTA_GIFT_DROP_POINTS.length);
+  assert.equal(magic, 1);
+  assert.equal(
+    detectSantaAudioEvents(
+      SANTA_STOCKING_MAGIC_POINT - 0.002,
+      SANTA_STOCKING_MAGIC_POINT + 0.002
+    )[0]?.kind,
+    'stocking_magic'
+  );
+
+  // All 5 camera modes clamp inside canvas for both 9:16 and 1:1 & loop smoothly
+  assert.equal(SANTA_CAMERA_OPTIONS.length, 5);
+  for (const ratio of ['9:16', '1:1'] as const) {
+    const dims = getCanvasDimensions(ratio);
+    for (const opt of SANTA_CAMERA_OPTIONS) {
+      const c0 = evaluateSantaCamera(opt.value, 0, dims.width, dims.height);
+      const cEnd = evaluateSantaCamera(opt.value, 1, dims.width, dims.height);
+      assert.ok(c0.zoom >= 1.0 && c0.zoom <= 1.55);
+      assert.ok(c0.tx <= 0 && c0.tx >= dims.width * (1 - c0.zoom) - 1e-6);
+      assert.ok(c0.ty <= 0 && c0.ty >= dims.height * (1 - c0.zoom) - 1e-6);
+      assert.ok(Math.abs(c0.zoom - cEnd.zoom) < 1e-6);
+      assert.ok(Math.abs(c0.tx - cEnd.tx) < 1e-4);
+      assert.ok(Math.abs(c0.ty - cEnd.ty) < 1e-4);
+    }
+  }
+});
+
+test('Palm Oil Plantation Virtual Camera Rig uses smooth easeInOutCubic, multi-layer parallax, and safe focus zone (20%-70%)', () => {
+  assert.equal(PALM_OIL_CAMERA_OPTIONS.length, 5);
+  assert.equal(PALM_OIL_CAMERA_OPTIONS[0].label, "Director's Cut (4 Angle Otomatis)");
+  assert.equal(PALM_OIL_CAMERA_OPTIONS[1].label, 'Adegan 1: Aerial Drone Kebun Sawit');
+  assert.equal(PALM_OIL_CAMERA_OPTIONS[2].label, 'Adegan 2: Low-Angle Panen TBS');
+  assert.equal(PALM_OIL_CAMERA_OPTIONS[3].label, 'Adegan 3: Tracking Angkut ke TPH');
+  assert.equal(PALM_OIL_CAMERA_OPTIONS[4].label, 'Adegan 4: Cutaway Pabrik Kelapa Sawit (PKS)');
+
+  // easeInOutCubic curve properties: slow start/end, symmetric midpoint
+  assert.equal(easeInOutCubic(0), 0);
+  assert.equal(easeInOutCubic(0.5), 0.5);
+  assert.equal(easeInOutCubic(1), 1);
+  assert.ok(easeInOutCubic(0.25) < 0.25, 'Cubic ease must accelerate gently from 0');
+  assert.ok(easeInOutCubic(0.75) > 0.75, 'Cubic ease must decelerate gently toward 1');
+
+  // Keyframe rig interpolation & parallax scaling across depth layers
+  const rigPose = evaluateVirtualCameraRig(
+    [
+      { t: 0, panX: -0.1, panY: 0, zoom: 1.0, tilt: -0.02, focusX: 0.4, focusY: 0.4, vignette: 0.18 },
+      { t: 1, panX: 0.1, panY: 0.05, zoom: 1.2, tilt: 0.02, focusX: 0.6, focusY: 0.5, vignette: 0.24 },
+    ],
+    0.5,
+    4,
+    -3
+  );
+  assert.ok(Math.abs(rigPose.zoom - 1.1) < 1e-6);
+  assert.equal(rigPose.shakeX, 4);
+
+  const farLayer = computeParallaxLayerTransform(rigPose, 1080, 1920, 0.25);
+  const fgLayer = computeParallaxLayerTransform(rigPose, 1080, 1920, 1.45);
+  assert.ok(Math.abs(fgLayer.ty) > Math.abs(farLayer.ty), 'Foreground layer must parallax faster than far layer');
+
+  // All 4 scenes keep camera focusY inside 20%-70% safe subtitle zone and vignette within 15%-26%
+  for (const scene of [1, 2, 3, 4] as const) {
+    for (let i = 0; i <= 10; i++) {
+      const st = evaluatePalmSceneState(scene, i / 10, 15);
+      assert.ok(
+        st.camera.focusY >= 0.20 && st.camera.focusY <= 0.70,
+        `Scene ${scene} focusY=${st.camera.focusY} outside 20%-70% safe zone`
+      );
+      assert.ok(st.camera.vignette >= 0.15 && st.camera.vignette <= 0.26);
+    }
+  }
+});
+
+test("Palm Oil Plantation Director's Cut chains all 4 angles seamlessly with synchronized harvest SFX & micro-shake", () => {
+  // Director's Cut quarters: Q1=Scene1, Q2=Scene2, Q3=Scene3, Q4=Scene4
+  assert.equal(resolvePalmDirectorCut(0.10, 'full-cycle').primaryScene, 1);
+  assert.equal(resolvePalmDirectorCut(0.35, 'full-cycle').primaryScene, 2);
+  assert.equal(resolvePalmDirectorCut(0.60, 'full-cycle').primaryScene, 3);
+  assert.equal(resolvePalmDirectorCut(0.85, 'full-cycle').primaryScene, 4);
+
+  // Smooth transition occurs in final 10% of each quarter and wraps Scene 4 -> Scene 1 seamlessly!
+  const trans12 = resolvePalmDirectorCut(0.24, 'full-cycle');
+  assert.equal(trans12.primaryScene, 1);
+  assert.equal(trans12.secondaryScene, 2);
+  assert.ok(trans12.transitionAlpha > 0 && trans12.transitionAlpha < 1);
+
+  const trans41 = resolvePalmDirectorCut(0.99, 'full-cycle');
+  assert.equal(trans41.primaryScene, 4);
+  assert.equal(trans41.secondaryScene, 1);
+  assert.ok(trans41.transitionAlpha > 0.4);
+
+  // Scene 2: FFB detachment, impact micro-shake & dust puff
+  const s2Pre = evaluatePalmSceneState(2, 0.2, 15);
+  assert.equal(s2Pre.ffbDetached, false);
+  const s2Cut = evaluatePalmSceneState(2, PALM_EGREK_CUT_LOCAL_T + 0.02, 15);
+  assert.ok(s2Cut.cutFlash > 0);
+  const s2Impact = evaluatePalmSceneState(2, PALM_TBS_IMPACT_LOCAL_T + 0.015, 15);
+  assert.equal(s2Impact.ffbLanded, true);
+  assert.ok(s2Impact.dustPuff > 0);
+  assert.ok(
+    Math.abs(s2Impact.camera.shakeX) > 0 || Math.abs(s2Impact.camera.shakeY) > 0,
+    'Expected weighted micro screen-shake on FFB ground impact'
+  );
+
+  // Scene 4: PKS cutaway rack-focus across stations 1 -> 2 (vibrating press) -> 3 (golden CPO filling)
+  const s4St1 = evaluatePalmSceneState(4, 0.12, 15);
+  const s4St2 = evaluatePalmSceneState(4, 0.48, 15);
+  const s4St3 = evaluatePalmSceneState(4, 0.80, 15);
+  assert.equal(s4St1.activeMillStation, 1);
+  assert.equal(s4St2.activeMillStation, 2);
+  assert.equal(s4St3.activeMillStation, 3);
+  assert.ok(s4St3.cpoFillLevel > s4St1.cpoFillLevel + 0.35, 'CPO tank should fill visibly toward end of mill cycle');
+
+  // Synchronized audio events fire exactly once per loop in Director's Cut and in standalone Scene 2
+  let dcCuts = 0;
+  let dcThuds = 0;
+  const steps = 500;
+  for (let i = 0; i < steps; i++) {
+    for (const evt of detectPalmAudioEvents(i / steps, (i + 1) / steps, 'full-cycle')) {
+      if (evt.kind === 'egrek_cut') dcCuts++;
+      if (evt.kind === 'tbs_thud') dcThuds++;
+    }
+  }
+  assert.equal(dcCuts, 1);
+  assert.equal(dcThuds, 1);
+  assert.equal(
+    detectPalmAudioEvents(PALM_DIRECTOR_CUT_EGREK_T - 0.002, PALM_DIRECTOR_CUT_EGREK_T + 0.002, 'full-cycle')[0]?.kind,
+    'egrek_cut'
+  );
+  assert.equal(
+    detectPalmAudioEvents(PALM_DIRECTOR_CUT_THUD_T - 0.002, PALM_DIRECTOR_CUT_THUD_T + 0.002, 'full-cycle')[0]?.kind,
+    'tbs_thud'
+  );
+});
+
+test('Gemini Helium Reveal guarantees seamless 0%===100% loop, 3D depth-sorted electrons, upward rising particles, and synchronized audio events', () => {
+  // Exact seamless loop closure across 10s, 15s, and 30s
+  for (const dur of EXPORT_DURATIONS) {
+    const s0 = evaluateGeminiHeliumState(0, dur);
+    const s1 = evaluateGeminiHeliumState(1, dur);
+    assert.ok(Math.abs(s0.levitationY - s1.levitationY) < 1e-6);
+    assert.ok(Math.abs(s0.starBreath - s1.starBreath) < 1e-6);
+    assert.ok(Math.abs(s0.auroraMix - s1.auroraMix) < 1e-6);
+    assert.ok(Math.abs(s0.gridScroll - s1.gridScroll) < 1e-6);
+    assert.ok(Math.abs(s0.floorPulsePhases[0] - s1.floorPulsePhases[0]) < 1e-6);
+
+    // Frame 0% must be clean thumbnail-ready (no shimmer cutting across text at t=0)
+    assert.equal(s0.shimmerActive, false);
+
+    // Shimmer sweep activates cleanly around 0.24 and 0.74
+    const sMidShimmer = evaluateGeminiHeliumState(dur === 30 ? 0.12 : 0.24, dur);
+    assert.equal(sMidShimmer.shimmerActive, true);
+    assert.ok(sMidShimmer.shimmerPos > -0.35 && sMidShimmer.shimmerPos < 1.35);
+  }
+
+  // 2 Helium electrons pass both behind (z < 0, inFront === false) and in front (z >= 0, inFront === true)
+  let sawBehind0 = false;
+  let sawFront0 = false;
+  let sawBehind1 = false;
+  let sawFront1 = false;
+  for (let i = 0; i < 60; i++) {
+    const st = evaluateGeminiHeliumState(i / 60, 15);
+    const [e0, e1] = evaluateHeliumElectrons(st, 320, 115);
+    assert.equal(e0.trail.length, 8);
+    assert.equal(e1.trail.length, 8);
+    if (e0.inFront) sawFront0 = true;
+    else sawBehind0 = true;
+    if (e1.inFront) sawFront1 = true;
+    else sawBehind1 = true;
+  }
+  assert.ok(sawBehind0 && sawFront0, 'Electron 0 must orbit both behind and in front of Gemini star');
+  assert.ok(sawBehind1 && sawFront1, 'Electron 1 must orbit both behind and in front of Gemini star');
+
+  // Rising helium particles drift UPWARD (decreasing y) and wrap seamlessly at 0% === 100%
+  const particles = createHeliumParticles(48);
+  assert.equal(particles.length, 48);
+  for (const p of particles) {
+    const pos0 = sampleHeliumParticlePos(p, 0);
+    const pos1 = sampleHeliumParticlePos(p, 1);
+    const posStep = sampleHeliumParticlePos(p, 0.01);
+    assert.ok(Math.abs(pos0.nx - pos1.nx) < 1e-6);
+    assert.ok(Math.abs(pos0.ny - pos1.ny) < 1e-6);
+    // Upward motion means dy < 0 (accounting for wrap around 0->1)
+    const dy = posStep.ny - pos0.ny;
+    assert.ok(dy < 0 || dy > 0.9, 'Helium particle must drift upward');
+  }
+
+  // Synchronized audio triggers fire exact shimmer_chime (2) and floor_pulse (2) per loop
+  let chimes = 0;
+  let pulses = 0;
+  const steps = 400;
+  for (let i = 0; i < steps; i++) {
+    const evts = detectHeliumAudioEvents(i / steps, (i + 1) / steps);
+    for (const evt of evts) {
+      if (evt.kind === 'shimmer_chime') chimes++;
+      if (evt.kind === 'floor_pulse') pulses++;
+    }
+  }
+  assert.equal(chimes, HELIUM_SHIMMER_TRIGGER_POINTS.length);
+  assert.equal(pulses, HELIUM_FLOOR_PULSE_TRIGGER_POINTS.length);
 });
