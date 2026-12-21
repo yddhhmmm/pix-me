@@ -40,6 +40,7 @@ function createInitialConfig(theme: ThemeId = 'winter-ice'): DioramaConfig {
     frostedTextOpacity: 0.34,
     exportDuration: 15,
     seamlessLoop: true,
+    showExplainerHud: true,
     isPaused: false,
   };
 }

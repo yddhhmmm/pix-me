@@ -256,6 +256,7 @@ export interface DioramaConfig {
   frostedTextOpacity: number; // 0.12 to 0.6
   exportDuration: ExportDuration; // 10 | 15 | 30
   seamlessLoop: boolean;
+  showExplainerHud?: boolean; // Applies only to themes with supportsExplainerHud: true
   isPaused: boolean;
 }
 

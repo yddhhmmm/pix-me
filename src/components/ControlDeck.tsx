@@ -101,6 +101,7 @@ export function ControlDeck({
   const grid = getPixelGridDimensions(config.pixelScale, config.aspectRatio);
   const activePlugin = getThemePlugin(config.theme);
   const supportsWinterSubScenes = Boolean(activePlugin.supportsWinterSubScenes);
+  const supportsExplainerHud = Boolean(activePlugin.supportsExplainerHud);
   const isFixedStoryCharacter = Boolean(activePlugin.fixedStoryCharacterLabel);
   const cameraModes = activePlugin.cameraModes;
   const hasCustomBgm = Boolean(audioConfig.customBgmName);
@@ -387,6 +388,44 @@ export function ControlDeck({
                   </option>
                 ))}
               </select>
+            </div>
+          )}
+
+          {/* Explainer Telemetry HUD & Callout Toggle (shown ONLY for themes with supportsExplainerHud: true) */}
+          {supportsExplainerHud && (
+            <div className="flex items-center justify-between gap-3 rounded-lg border border-[#1E2835] bg-[#0B0F15] px-3 py-2">
+              <div className="min-w-0">
+                <span className="block text-xs font-medium text-[#D6E3EF]">
+                  Telemetry HUD &amp; Callout
+                </span>
+                <span className="block text-[11px] text-[#7F94A9]">
+                  Speedometer, RPM, label komponen &amp; garis ukur
+                </span>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={config.showExplainerHud ?? true}
+                aria-label="Telemetry HUD & Callout"
+                onClick={() =>
+                  onUpdateConfig({
+                    showExplainerHud: !(config.showExplainerHud ?? true),
+                  })
+                }
+                className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-[#56B4E9] ${
+                  (config.showExplainerHud ?? true)
+                    ? 'bg-[#56B4E9]'
+                    : 'bg-[#263342]'
+                }`}
+              >
+                <span
+                  className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform ${
+                    (config.showExplainerHud ?? true)
+                      ? 'translate-x-4.5'
+                      : 'translate-x-0.5'
+                  }`}
+                />
+              </button>
             </div>
           )}
 

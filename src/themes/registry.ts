@@ -1,6 +1,8 @@
 import type { ThemeId } from '../diorama/types';
+import { chiliCapsaicinXrayTheme } from './chiliCapsaicinXray';
 import { cozyNightTheme } from './cozyNight';
 import { geminiHeliumTheme } from './geminiHelium';
+import { hairClipperXrayTheme } from './hairClipperXray';
 import { lumberjackTheme } from './lumberjack';
 import { offshoreOilRigTheme } from './offshoreOilRig';
 import { palmOilPlantationTheme } from './palmOilPlantation';
@@ -33,6 +35,8 @@ export const THEME_PLUGINS: readonly ThemePlugin[] = [
   santaDeliveryTheme,
   palmOilPlantationTheme,
   geminiHeliumTheme,
+  hairClipperXrayTheme,
+  chiliCapsaicinXrayTheme,
 ];
 
 export const THEME_REGISTRY: Record<ThemeId, ThemePlugin> = THEME_PLUGINS.reduce(

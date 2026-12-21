@@ -43,9 +43,15 @@ export class StudioAudioEngine {
   private drillGain: GainNode | null = null;
   private pumpOsc: OscillatorNode | null = null;
   private pumpGain: GainNode | null = null;
+  // Time-dilated electric motor buzz channel (strictly silent unless a plugin sets motorHumLevel > 0)
+  private motorHumOsc: OscillatorNode | null = null;
+  private motorHumFilter: BiquadFilterNode | null = null;
+  private motorHumGain: GainNode | null = null;
   private continuousAudio: ThemeContinuousAudioPatch = {
     drillLevel: 0,
     pumpLevel: 0,
+    motorHumLevel: 0,
+    motorPitchRatio: 1,
   };
 
   private customBgmBuffer: AudioBuffer | null = null;
@@ -222,9 +228,24 @@ export class StudioAudioEngine {
     pumpOsc.connect(pumpGain);
     pumpGain.connect(subFilter);
 
+    // Smooth time-dilated electric motor buzz channel (tape-stop pitch drop <-> real-speed hum)
+    const motorHumOsc = ctx.createOscillator();
+    motorHumOsc.type = 'sawtooth';
+    motorHumOsc.frequency.value = 118;
+    const motorHumFilter = ctx.createBiquadFilter();
+    motorHumFilter.type = 'bandpass';
+    motorHumFilter.frequency.value = 340;
+    motorHumFilter.Q.value = 2.6;
+    const motorHumGain = ctx.createGain();
+    motorHumGain.gain.value = 0;
+    motorHumOsc.connect(motorHumFilter);
+    motorHumFilter.connect(motorHumGain);
+    motorHumGain.connect(sfxBus);
+
     machineryDroneOsc.start();
     drillOsc.start();
     pumpOsc.start();
+    motorHumOsc.start();
 
     this.masterMix = masterMix;
     this.previewGain = previewGain;
@@ -244,6 +265,9 @@ export class StudioAudioEngine {
     this.drillGain = drillGain;
     this.pumpOsc = pumpOsc;
     this.pumpGain = pumpGain;
+    this.motorHumOsc = motorHumOsc;
+    this.motorHumFilter = motorHumFilter;
+    this.motorHumGain = motorHumGain;
 
     this.applyAllGains();
     this.configureAmbientBedForTheme(this.currentTheme);
@@ -283,7 +307,12 @@ export class StudioAudioEngine {
     this.isPaused = isPaused;
 
     if (themeChanged) {
-      this.continuousAudio = { drillLevel: 0, pumpLevel: 0 };
+      this.continuousAudio = {
+        drillLevel: 0,
+        pumpLevel: 0,
+        motorHumLevel: 0,
+        motorPitchRatio: 1,
+      };
     }
 
     if (!this.ctx) return;
@@ -346,6 +375,11 @@ export class StudioAudioEngine {
         now,
         0.11
       );
+    }
+    if (this.motorHumGain) {
+      const humLevel = this.continuousAudio.motorHumLevel ?? 0;
+      const humActive = !this.isPaused && this.config.sfxEnabled && humLevel > 0.001;
+      this.motorHumGain.gain.setTargetAtTime(humActive ? humLevel * 0.12 : 0, now, 0.07);
     }
   }
 
@@ -575,27 +609,51 @@ export class StudioAudioEngine {
       ...this.continuousAudio,
       ...patch,
     };
+    if (!this.ctx) return;
     const plugin = getThemePlugin(this.currentTheme);
-    if (!this.ctx || !plugin.audio.enableMachineryDrone) return;
-
     const now = this.ctx.currentTime;
     const active = !this.isPaused && this.config.sfxEnabled;
-    const drillLevel = this.continuousAudio.drillLevel ?? 0;
-    const pumpLevel = this.continuousAudio.pumpLevel ?? 0;
 
-    if (this.drillGain) {
-      this.drillGain.gain.setTargetAtTime(
-        active ? drillLevel * 0.14 : 0,
-        now,
-        0.08
-      );
+    if (plugin.audio.enableMachineryDrone) {
+      const drillLevel = this.continuousAudio.drillLevel ?? 0;
+      const pumpLevel = this.continuousAudio.pumpLevel ?? 0;
+
+      if (this.drillGain) {
+        this.drillGain.gain.setTargetAtTime(
+          active ? drillLevel * 0.14 : 0,
+          now,
+          0.08
+        );
+      }
+      if (this.pumpGain) {
+        this.pumpGain.gain.setTargetAtTime(
+          active ? pumpLevel * 0.17 : 0,
+          now,
+          0.1
+        );
+      }
     }
-    if (this.pumpGain) {
-      this.pumpGain.gain.setTargetAtTime(
-        active ? pumpLevel * 0.17 : 0,
-        now,
-        0.1
-      );
+
+    if (
+      patch.motorHumLevel !== undefined ||
+      patch.motorPitchRatio !== undefined
+    ) {
+      const humLevel = this.continuousAudio.motorHumLevel ?? 0;
+      const pitchRatio = Math.max(0.05, Math.min(1.5, this.continuousAudio.motorPitchRatio ?? 1));
+      if (this.motorHumOsc) {
+        // Tape-stop slow-down drop (~36 Hz) up to crisp electric clipper buzz (~122 Hz)
+        this.motorHumOsc.frequency.setTargetAtTime(34 + pitchRatio * 88, now, 0.06);
+      }
+      if (this.motorHumFilter) {
+        this.motorHumFilter.frequency.setTargetAtTime(120 + pitchRatio * 340, now, 0.06);
+      }
+      if (this.motorHumGain) {
+        this.motorHumGain.gain.setTargetAtTime(
+          active && humLevel > 0.001 ? humLevel * 0.12 : 0,
+          now,
+          0.06
+        );
+      }
     }
   }
 
@@ -655,6 +713,7 @@ export class StudioAudioEngine {
       this.machineryDroneOsc?.stop();
       this.drillOsc?.stop();
       this.pumpOsc?.stop();
+      this.motorHumOsc?.stop();
       void this.ctx?.close();
     } catch {
       // Ignore close errors

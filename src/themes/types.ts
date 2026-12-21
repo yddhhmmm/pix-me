@@ -36,6 +36,8 @@ export interface ThemeAudioEvent {
 export interface ThemeContinuousAudioPatch {
   drillLevel?: number;
   pumpLevel?: number;
+  motorHumLevel?: number;
+  motorPitchRatio?: number;
 }
 
 export interface ThemeHarmonySpec {
@@ -220,6 +222,7 @@ export interface ThemePlugin {
   preservesFrostedTextOnSelect?: boolean;
   isStoryLoop?: boolean;
   supportsWinterSubScenes?: boolean;
+  supportsExplainerHud?: boolean;
   emberSpread?: 'centered' | 'full';
   cameraModes?: ThemeCameraModeOption[];
   defaultCameraMode?: string;
@@ -246,4 +249,17 @@ export interface ThemePlugin {
     helpers: ThemeRenderHelpers,
     runtime?: ThemeRuntimeInstance
   ) => ThemeDynamicOutput | void;
+  /**
+   * Optional full-resolution HUD & technical callout overlay rendered AFTER
+   * pixel-art layers are upscaled (`imageSmoothingEnabled = false`), keeping
+   * typography and engineering leader lines razor sharp.
+   */
+  renderOverlay?: (
+    ctx: CanvasRenderingContext2D,
+    config: DioramaConfig,
+    bounds: SceneBounds,
+    frame: ThemeFrameContext,
+    helpers: ThemeRenderHelpers,
+    runtime?: ThemeRuntimeInstance
+  ) => void;
 }

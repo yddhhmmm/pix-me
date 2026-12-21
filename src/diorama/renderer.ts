@@ -800,17 +800,18 @@ export class DioramaRenderer {
 
     // 2. Dynamic HD-2D & Hi-Bit animated layers dispatched dynamically to the theme plugin
     const runtime = this.getThemeRuntime(config.theme);
+    const frameCtx = {
+      simTime: this.simTime,
+      effectiveDt,
+      transition,
+      onAudioTrigger,
+      onContinuousAudio,
+    };
     const output = plugin.renderDynamic(
       targetCtx,
       config,
       bounds,
-      {
-        simTime: this.simTime,
-        effectiveDt,
-        transition,
-        onAudioTrigger,
-        onContinuousAudio,
-      },
+      frameCtx,
       this.helpers,
       runtime
     );
@@ -831,6 +832,22 @@ export class DioramaRenderer {
     }
 
     targetCtx.restore();
+
+    // 3. Optional Full-Resolution HUD & Technical Callout Overlay (always post pixel-art upscale)
+    if (plugin.renderOverlay) {
+      targetCtx.save();
+      targetCtx.imageSmoothingEnabled = true;
+      plugin.renderOverlay(
+        targetCtx,
+        config,
+        bounds,
+        frameCtx,
+        this.helpers,
+        runtime
+      );
+      targetCtx.restore();
+    }
+
     return transition;
   }
 }

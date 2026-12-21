@@ -71,6 +71,29 @@ import {
   HELIUM_SHIMMER_TRIGGER_POINTS,
   sampleHeliumParticlePos,
 } from '../themes/geminiHelium';
+import {
+  Camera2D,
+  computeXRayLayerWeights,
+  TimeDilation,
+} from '../engine/explainerKit';
+import {
+  CLIPPER_ACCEL_STEP_POINTS,
+  CLIPPER_MACRO_SNIP_POINT,
+  CLIPPER_WORLD,
+  detectHairClipperAudioEvents,
+  evaluateHairClipperState,
+  sampleClipperTimeScale,
+} from '../themes/hairClipperXray';
+import {
+  CHILI_BURN_ALARM_POINT,
+  CHILI_ION_RUSH_POINT,
+  CHILI_LOCK_POINT,
+  CHILI_NERVE_PULSE_POINTS,
+  detectChiliAudioEvents,
+  evaluateChiliCapsaicinState,
+  evaluatePerceivedTempC,
+  sampleChiliTimeScale,
+} from '../themes/chiliCapsaicinXray';
 
 test('all Hi-Bit pixel scales (2-6px) divide both 9:16 (1080x1920) and 1:1 (1080x1080) cleanly', () => {
   for (const ratio of ['9:16', '1:1'] as const) {
@@ -397,9 +420,9 @@ test('Offshore Oil Rig camera modes 1-4 clamp cleanly inside canvas and loop sea
   }
 });
 
-test('modular theme plugin registry exposes all 9 themes with valid categories, renderers, and audio specs', () => {
+test('modular theme plugin registry exposes all 11 themes with valid categories, renderers, and audio specs', () => {
   assert.deepEqual([...THEME_CATEGORY_FILTERS], ['Semua', 'Ambient', 'Edukasi']);
-  assert.equal(THEME_PLUGINS.length, 9);
+  assert.equal(THEME_PLUGINS.length, 11);
 
   for (const plugin of THEME_PLUGINS) {
     assert.equal(THEME_REGISTRY[plugin.id], plugin);
@@ -411,6 +434,13 @@ test('modular theme plugin registry exposes all 9 themes with valid categories, 
     assert.ok(plugin.audio.harmony.melodyScale.length >= 5);
     assert.ok(plugin.audio.ambientBed.frequency > 0);
     assert.ok(plugin.bgmPrompt.length > 40);
+    // Legacy themes must never opt into supportsExplainerHud
+    if (
+      plugin.id !== ('hair-clipper-xray' as never) &&
+      plugin.id !== ('chili-capsaicin-xray' as never)
+    ) {
+      assert.equal(Boolean(plugin.supportsExplainerHud), false);
+    }
   }
 
   // Offshore Oil Rig exposes 5 camera modes dynamically via its plugin definition
@@ -441,6 +471,26 @@ test('modular theme plugin registry exposes all 9 themes with valid categories, 
   assert.equal(helium.category, 'Edukasi');
   assert.equal(helium.cameraModes, undefined);
 
+  // Hair Clipper 2D X-Ray Explainer registers under Edukasi with supportsExplainerHud: true & renderOverlay
+  const clipper = getThemePlugin('hair-clipper-xray' as never);
+  assert.equal(clipper.id, 'hair-clipper-xray');
+  assert.equal(clipper.label, 'Hair Clipper — 2D X-Ray Explainer');
+  assert.equal(clipper.category, 'Edukasi');
+  assert.equal(clipper.supportsExplainerHud, true);
+  assert.equal(typeof clipper.renderOverlay, 'function');
+
+  // Chili Capsaicin 2D X-Ray Explainer registers under Edukasi with supportsExplainerHud: true & exact BGM prompt
+  const chili = getThemePlugin('chili-capsaicin-xray' as never);
+  assert.equal(chili.id, 'chili-capsaicin-xray');
+  assert.equal(chili.label, 'Cabai & Rasa Pedas — 2D X-Ray Explainer');
+  assert.equal(chili.category, 'Edukasi');
+  assert.equal(chili.supportsExplainerHud, true);
+  assert.equal(typeof chili.renderOverlay, 'function');
+  assert.equal(
+    chili.bgmPrompt,
+    'sleek science explainer ambient instrumental, subtle pulsing synth, curious electronic plucks, building tension on climax, clean minimal mix, no vocals'
+  );
+
   // Winter Ice exposes dual sub-scenes dynamically
   const winter = getThemePlugin('winter-ice');
   assert.equal(winter.category, 'Ambient');
@@ -448,14 +498,21 @@ test('modular theme plugin registry exposes all 9 themes with valid categories, 
 });
 
 test('filterThemes filters accurately by category ("Semua", "Ambient", "Edukasi") and keyword query', () => {
-  assert.equal(filterThemes('Semua', '').length, 9);
+  assert.equal(filterThemes('Semua', '').length, 11);
   assert.deepEqual(
     filterThemes('Ambient', '').map((t) => t.id),
     ['winter-ice', 'rainy-street', 'sunset-campfire', 'cozy-night', 'santa-delivery']
   );
   assert.deepEqual(
     filterThemes('Edukasi', '').map((t) => t.id),
-    ['lumberjack-forest', 'offshore-oil-rig', 'palm-oil-plantation', 'gemini-helium']
+    [
+      'lumberjack-forest',
+      'offshore-oil-rig',
+      'palm-oil-plantation',
+      'gemini-helium',
+      'hair-clipper-xray',
+      'chili-capsaicin-xray',
+    ]
   );
 
   // Keyword matching across Indonesian & English terms
@@ -470,6 +527,18 @@ test('filterThemes filters accurately by category ("Semua", "Ambient", "Edukasi"
   assert.deepEqual(
     filterThemes('Edukasi', 'helium').map((t) => t.id),
     ['gemini-helium']
+  );
+  assert.deepEqual(
+    filterThemes('Edukasi', 'clipper').map((t) => t.id),
+    ['hair-clipper-xray']
+  );
+  assert.deepEqual(
+    filterThemes('Edukasi', 'capsaicin').map((t) => t.id),
+    ['chili-capsaicin-xray']
+  );
+  assert.deepEqual(
+    filterThemes('Semua', 'cabai').map((t) => t.id),
+    ['chili-capsaicin-xray']
   );
   assert.deepEqual(
     filterThemes('Ambient', 'natal').map((t) => t.id),
@@ -730,4 +799,241 @@ test('Gemini Helium Reveal guarantees seamless 0%===100% loop, 3D depth-sorted e
   }
   assert.equal(chimes, HELIUM_SHIMMER_TRIGGER_POINTS.length);
   assert.equal(pulses, HELIUM_FLOOR_PULSE_TRIGGER_POINTS.length);
+});
+
+test('explainerKit Camera2D, TimeDilation, and Layered X-Ray crossfade math are accurate and monotonic', () => {
+  // Camera2D smooth keyframe interpolation + worldToScreen accuracy across upscaled pixel buffer
+  const cam = new Camera2D([
+    { t: 0, x: 0, y: 0, zoom: 1 },
+    { t: 0.5, x: 10, y: -40, zoom: 2.5 },
+    { t: 1, x: 0, y: 0, zoom: 1 },
+  ]);
+  const p0 = cam.evaluate(0);
+  const pMid = cam.evaluate(0.5);
+  const p1 = cam.evaluate(1);
+  assert.equal(p0.zoom, 1);
+  assert.equal(pMid.zoom, 2.5);
+  assert.equal(pMid.y, -40);
+  assert.equal(p1.zoom, 1);
+
+  // World point equal to camera focus must project to exact center of HD canvas (540, 960)
+  const centerScreen = cam.worldToScreen(10, -40, pMid, 1080, 1920, 1, 270, 480);
+  assert.ok(Math.abs(centerScreen.x - 540) < 1e-6);
+  assert.ok(Math.abs(centerScreen.y - 960) < 1e-6);
+
+  // Offset world point (+10, 0) at zoom=2.5 on 270->1080 (4x upscale) shifts right by 10 * 2.5 * 4 = 100px
+  const rightScreen = cam.worldToScreen(20, -40, pMid, 1080, 1920, 1, 270, 480);
+  assert.ok(Math.abs(rightScreen.x - 640) < 1e-6);
+  assert.ok(Math.abs(rightScreen.y - 960) < 1e-6);
+
+  // TimeDilation stateful accumulator never jumps backwards as timeScale drops & accelerates
+  const td = new TimeDilation();
+  const scales = [1.0, 0.5, 1 / 128, 1 / 256, 1 / 64, 1 / 16, 1 / 4, 1.0];
+  let prevPhase = 0;
+  for (const s of scales) {
+    const nextPhase = td.step(0.016, s, 60);
+    assert.ok(nextPhase > prevPhase, `Phase must advance monotonically at timeScale=${s}`);
+    prevPhase = nextPhase;
+  }
+
+  // X-Ray weights crossfade smoothly from solid (1.0) to translucent glass (0.12)
+  const solid = computeXRayLayerWeights(1.0);
+  const xray = computeXRayLayerWeights(0.12);
+  assert.equal(solid.casingSolidAlpha, 1.0);
+  assert.equal(solid.xrayOutlineAlpha, 0);
+  assert.ok(Math.abs(xray.casingSolidAlpha - 0.12) < 1e-6);
+  assert.ok(xray.xrayOutlineAlpha > 0.8);
+});
+
+test('Hair Clipper 2D X-Ray Explainer steps cleanly through all 5 continuous phases, loops seamlessly, and syncs time-dilated audio', () => {
+  // Verify all 5 phases in order
+  const f1 = evaluateHairClipperState(0.08, 30, false);
+  assert.equal(f1.phase, 'hook');
+  assert.equal(f1.stepNumber, 1);
+  assert.equal(f1.rpm, 7200);
+  assert.equal(f1.badgeText, 'REAL SPEED');
+  assert.ok(f1.guardLift > 0.1 && f1.guardLift < 1);
+
+  const f2 = evaluateHairClipperState(0.25, 30, false);
+  assert.equal(f2.phase, 'macro_snip');
+  assert.equal(f2.stepNumber, 2);
+  assert.equal(f2.badgeText, '128x SLOWER');
+  assert.equal(f2.rpm, 56);
+  assert.equal(f2.macroHairCut, true);
+  assert.ok(f2.snipPulseProgress > 0 && f2.snipPulseProgress < 1);
+  assert.ok(f2.camera.zoom > 2.5, 'Phase 2 must zoom macro onto blade teeth');
+
+  const f3 = evaluateHairClipperState(0.44, 30, false);
+  assert.equal(f3.phase, 'xray_yoke');
+  assert.equal(f3.stepNumber, 3);
+  assert.ok(f3.casingAlpha <= 0.13, 'Phase 3 casing must crossfade to translucent X-Ray glass');
+  assert.ok(
+    Math.abs(f3.bladeOffsetX - Math.sin(f3.pinAngle) * CLIPPER_WORLD.PIN_RADIUS) < 1e-6,
+    'Scotch-Yoke linear blade offset must match sin(pinAngle) * PIN_RADIUS'
+  );
+
+  const f4 = evaluateHairClipperState(0.65, 30, false);
+  assert.equal(f4.phase, 'energy_pan');
+  assert.equal(f4.stepNumber, 4);
+  assert.ok(f4.camera.y > 40, 'Phase 4 camera must pan vertically down to battery');
+
+  const f5Ramp = evaluateHairClipperState(0.81, 30, false);
+  assert.equal(f5Ramp.phase, 'accel_reassemble');
+  assert.equal(f5Ramp.stepNumber, 5);
+  assert.equal(f5Ramp.badgeText, 'x2 FASTER!');
+  assert.equal(f5Ramp.rpm, 900);
+
+  // Monotonic accumulated phase + exact 0% === 100% seamless loop across 10s, 15s, 30s
+  for (const dur of EXPORT_DURATIONS) {
+    let lastMech = -1;
+    for (let i = 0; i < 100; i++) {
+      const st = evaluateHairClipperState(i / 100, dur, false);
+      assert.ok(st.mechPhase >= lastMech, `mechPhase must never jump backwards (${dur}s)`);
+      lastMech = st.mechPhase;
+    }
+
+    const start = evaluateHairClipperState(0.0, dur, false);
+    const end = evaluateHairClipperState(0.99999, dur, false);
+    assert.ok(Math.abs(start.camera.zoom - end.camera.zoom) < 0.01);
+    assert.ok(Math.abs(start.camera.y - end.camera.y) < 0.5);
+    assert.ok(Math.abs(start.casingAlpha - end.casingAlpha) < 0.02);
+    assert.ok(Math.abs(start.guardLift - end.guardLift) < 0.02);
+    assert.equal(start.rpm, 7200);
+    assert.equal(end.rpm, 7200);
+    assert.ok(Math.abs(Math.sin(start.mechPhase) - Math.sin(end.mechPhase)) < 0.06);
+  }
+
+  // Time scale drops to exact 1/128 in slow-mo and returns to 1.0 at end
+  assert.ok(Math.abs(sampleClipperTimeScale(0.25) - 1 / 128) < 1e-6);
+  assert.equal(sampleClipperTimeScale(0.95), 1.0);
+
+  // Synchronized audio events fire exact 1 macro_snip + all 7 x2 accel steps per loop
+  let macroSnips = 0;
+  let accelSteps = 0;
+  let bladeTicks = 0;
+  const steps = 600;
+  for (let i = 0; i < steps; i++) {
+    for (const evt of detectHairClipperAudioEvents(i / steps, (i + 1) / steps, 30)) {
+      if (evt.kind === 'macro_snip') macroSnips++;
+      if (evt.kind.startsWith('accel_step_')) accelSteps++;
+      if (evt.kind === 'blade_tick') bladeTicks++;
+    }
+  }
+  assert.equal(macroSnips, 1);
+  assert.equal(accelSteps, CLIPPER_ACCEL_STEP_POINTS.length);
+  assert.ok(bladeTicks >= 10, 'Expected rhythmic mechanical blade snip ticks');
+  assert.equal(
+    detectHairClipperAudioEvents(
+      CLIPPER_MACRO_SNIP_POINT - 0.002,
+      CLIPPER_MACRO_SNIP_POINT + 0.002,
+      30
+    ).some((e) => e.kind === 'macro_snip'),
+    true
+  );
+});
+
+test('Chili & Capsaicin 2D X-Ray Explainer progresses through all 5 phases, spikes perceived heat 37->43.5->48->52->37°C, loops seamlessly, and syncs audio cues', () => {
+  // Phase 1: Whole Chili -> X-Ray Scan (0-18%)
+  const f1Start = evaluateChiliCapsaicinState(0.02, 30, false);
+  const f1Xray = evaluateChiliCapsaicinState(0.12, 30, false);
+  assert.equal(f1Start.phase, 'chili_xray');
+  assert.equal(f1Start.stepNumber, 1);
+  assert.equal(f1Start.badgeText, 'REAL SPEED');
+  assert.equal(f1Start.perceivedTempC, 37.0);
+  assert.equal(f1Xray.badgeText, 'X-RAY SCAN');
+  assert.ok(f1Xray.chiliSkinAlpha <= 0.16, 'Chili skin must fade to X-Ray exposing placenta & seeds');
+
+  // Phase 2: Macro Tongue & 128x Slow-Mo (18-38%)
+  const f2 = evaluateChiliCapsaicinState(0.28, 30, false);
+  assert.equal(f2.phase, 'tongue_slowmo');
+  assert.equal(f2.stepNumber, 2);
+  assert.equal(f2.badgeText, '128x SLOWER');
+  assert.equal(f2.perceivedTempC, 37.0);
+  assert.equal(f2.trpv1Open, 0);
+  assert.ok(Math.abs(sampleChiliTimeScale(0.28) - 1 / 128) < 1e-6);
+  assert.ok(f2.camera.zoom > 2.2);
+
+  // Phase 3: TRPV1 Lock & Heat Hijack (38-60%)
+  const f3Lock = evaluateChiliCapsaicinState(CHILI_LOCK_POINT + 0.01, 30, false);
+  assert.equal(f3Lock.phase, 'trpv1_hijack');
+  assert.equal(f3Lock.stepNumber, 3);
+  assert.ok(f3Lock.lockPulseProgress > 0 && f3Lock.lockPulseProgress < 1);
+  assert.ok(f3Lock.trpv1Open > 0.2);
+
+  const f3Mid = evaluateChiliCapsaicinState(0.45, 30, false);
+  assert.ok(Math.abs(f3Mid.perceivedTempC - 43.5) < 0.2, 'Expected temperature to jump past 43°C to 43.5°C');
+  const f3Late = evaluateChiliCapsaicinState(0.599, 30, false);
+  assert.ok(Math.abs(f3Late.perceivedTempC - 48.0) < 0.25, 'Expected temperature to reach ~48.0°C by end of Phase 3');
+  assert.ok(f3Late.ionFlowIntensity > 0.9);
+
+  // Phase 4: Vertical Pan up Trigeminal Nerve -> Brain Pain Center 52.0°C (60-82%)
+  const f4Pan = evaluateChiliCapsaicinState(0.65, 30, false);
+  assert.equal(f4Pan.phase, 'nerve_brain');
+  assert.equal(f4Pan.stepNumber, 4);
+  assert.equal(f4Pan.badgeText, 'SIGNAL x2!');
+  assert.equal(sampleChiliTimeScale(0.70), 2.0);
+  assert.ok(f4Pan.nerveSignalIntensity > 0.9);
+
+  const f4Brain = evaluateChiliCapsaicinState(0.76, 30, false);
+  assert.ok(f4Brain.camera.y < -70, 'Phase 4 camera must pan up to Brain Pain Center');
+  assert.equal(f4Brain.perceivedTempC, 52.0);
+  assert.equal(f4Brain.brainAlarmIntensity, 1);
+
+  // Phase 5: False Alarm Chain Recap & Seamless Cooling Loop (82-100%)
+  const f5Diagram = evaluateChiliCapsaicinState(0.86, 30, false);
+  assert.equal(f5Diagram.phase, 'false_alarm_loop');
+  assert.equal(f5Diagram.stepNumber, 5);
+  assert.equal(f5Diagram.badgeText, 'FALSE ALARM!');
+  assert.ok(f5Diagram.chainHighlightNode >= 0);
+
+  // Exact 0% === 100% seamless loop closure across 10s, 15s, 30s
+  for (const dur of EXPORT_DURATIONS) {
+    let lastSim = -1;
+    for (let i = 0; i < 100; i++) {
+      const st = evaluateChiliCapsaicinState(i / 100, dur, false);
+      assert.ok(st.simPhase >= lastSim, `simPhase must never jump backwards (${dur}s)`);
+      lastSim = st.simPhase;
+    }
+
+    const start = evaluateChiliCapsaicinState(0.0, dur, false);
+    const end = evaluateChiliCapsaicinState(0.99999, dur, false);
+    assert.ok(Math.abs(start.camera.zoom - end.camera.zoom) < 0.01);
+    assert.ok(Math.abs(start.camera.y - end.camera.y) < 0.5);
+    assert.ok(Math.abs(start.chiliLayerAlpha - end.chiliLayerAlpha) < 0.02);
+    assert.ok(Math.abs(start.chiliSkinAlpha - end.chiliSkinAlpha) < 0.02);
+    assert.equal(start.perceivedTempC, 37.0);
+    assert.equal(end.perceivedTempC, 37.0);
+    assert.equal(evaluatePerceivedTempC(0.78), 52.0);
+  }
+
+  // Synchronized audio events fire exact 1 lock, 1 ion_rush, 6 nerve pulses, and 1 burn_alarm per loop
+  let locks = 0;
+  let ionRushes = 0;
+  let nervePulses = 0;
+  let burnAlarms = 0;
+  const steps = 600;
+  for (let i = 0; i < steps; i++) {
+    for (const evt of detectChiliAudioEvents(i / steps, (i + 1) / steps)) {
+      if (evt.kind === 'trpv1_lock') locks++;
+      if (evt.kind === 'ion_rush') ionRushes++;
+      if (evt.kind.startsWith('nerve_pulse_')) nervePulses++;
+      if (evt.kind === 'burn_alarm') burnAlarms++;
+    }
+  }
+  assert.equal(locks, 1);
+  assert.equal(ionRushes, 1);
+  assert.equal(nervePulses, CHILI_NERVE_PULSE_POINTS.length);
+  assert.equal(burnAlarms, 1);
+  assert.equal(
+    detectChiliAudioEvents(CHILI_ION_RUSH_POINT - 0.002, CHILI_ION_RUSH_POINT + 0.002).some(
+      (e) => e.kind === 'ion_rush'
+    ),
+    true
+  );
+  assert.equal(
+    detectChiliAudioEvents(CHILI_BURN_ALARM_POINT - 0.002, CHILI_BURN_ALARM_POINT + 0.002).some(
+      (e) => e.kind === 'burn_alarm'
+    ),
+    true
+  );
 });
